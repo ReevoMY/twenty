@@ -2,24 +2,24 @@
 
 **Your LinkedIn conversations, on the people and companies they're about.**
 
-## ✨ What you get
+## What you get
 
-- **LinkedIn messages in Twenty**: every message you send or receive lands on the matching Person and Company, next to their emails
-- **One connection per member**: each teammate connects their own LinkedIn account in a few clicks
+- **LinkedIn conversations in your CRM**: reply without leaving Twenty
+- **Contacts can be created automatically**
+- **Personal chats stay personal**: imported conversations are private by default
 
-## 💳 Billing
+## Billing
 
-**$10 per month** per connected account.
+**$7 per month** per connected LinkedIn account. Billing follows the number of connected accounts, so disconnecting one stops its charge.
 
-## 🚀 Get started
+## Get started
 
-1. Install **LinkedIn** from **Settings → Applications**.
-2. Each member opens **Settings → App preferences → LinkedIn**, clicks **Add connection** and signs in to LinkedIn.
+1. Install **LinkedIn** from **Settings → Apps**, then connect it in [Apps preferences](/settings/app-preferences).
 
-## 📌 Heads up
+Nothing is imported until you pick conversations in **Import → Selected chats**, or switch to **All chats** or **Contacts only** to bring in your 50 most recent conversations. New messages follow as they arrive.
 
-- **Read-only for now.** Messages are imported as they happen; reply from LinkedIn. Marking chats as read on LinkedIn is not available yet.
-- **Namesakes are not guessed.** When several People share a participant's name, nobody is linked: add the LinkedIn URL to the right Person and their messages link to it.
-- **Settings are per member.** Import, visibility, contact auto-creation and people matching live in **Settings → App preferences → LinkedIn → Sync** and apply to your own connection.
+## Privacy
 
-Self-hosting or developing the app? See [SETUP.md](./SETUP.md).
+Accounts are linked through [Unipile](https://www.unipile.com): it holds the LinkedIn session and relays messages and files between LinkedIn and Twenty. Disconnecting an account or uninstalling the app deletes that account from Unipile.
+
+Import rules, limits and self-hosting are covered in [SETUP.md](./SETUP.md).

@@ -1,3 +1,5 @@
+import { writeChatMemberMessage } from 'test/integration/ai/utils/write-chat-member-message.util';
+import { AgentChatMemberMessagePlacement } from 'src/engine/metadata-modules/ai/ai-chat/enums/agent-chat-member-message-placement.enum';
 import { updateFeatureFlag } from 'test/integration/metadata/suites/utils/update-feature-flag.util';
 import { randomUUID } from 'node:crypto';
 
@@ -14,10 +16,14 @@ import { stopAgentChatStreamOperationFactory } from 'test/integration/graphql/ut
 import { makeMetadataApiRequest } from 'test/integration/metadata/suites/utils/make-metadata-api-request.util';
 import { getAppProviderByClassName } from 'test/integration/utils/get-app-provider-by-class-name.util';
 import { waitForAllJobsToFinish } from 'test/integration/utils/wait-for-all-jobs-to-finish.util';
+import {
+  grantRoleWideAccessToChannelObjects,
+  revokeRoleWideAccessToChannelObjects,
+} from 'test/integration/utils/role-wide-access-to-channel-objects.util';
 import { FeatureFlagKey, RecordShareAccessLevel } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 
-import { DatabaseEventAction } from 'src/engine/api/graphql/graphql-query-runner/enums/database-event-action';
+import { DatabaseEventAction } from 'src/engine/workspace-event-emitter/enums/database-event-action';
 import { type RedisClientService } from 'src/engine/core-modules/redis-client/redis-client.service';
 import { type AgentChatEventPublisherService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-event-publisher.service';
 import { type AgentChatQueueService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-queue.service';
@@ -40,6 +46,10 @@ beforeAll(() => setRecordSharingEnabled(true));
 afterAll(() => setRecordSharingEnabled(false));
 
 describe('Shared conversation API boundaries', () => {
+  beforeAll(async () => {
+    await grantRoleWideAccessToChannelObjects();
+  });
+
   let context: Awaited<ReturnType<typeof createChatParticipationTestContext>>;
   let models: ReturnType<typeof configureChatParticipationModels>;
   let queue: AgentChatQueueService;
@@ -65,7 +75,7 @@ describe('Shared conversation API boundaries', () => {
     );
   const markDeleted = (threadId: string) =>
     global.testDataSource.query(
-      `UPDATE "${context.schema}"."agentChatThread" SET "deletedAt" = now() WHERE id = $1`,
+      `UPDATE "${context.schema}"."inboxThread" SET "deletedAt" = now() WHERE id = $1`,
       [threadId],
     );
   const observeRestores = (threadId: string) => {
@@ -78,7 +88,7 @@ describe('Shared conversation API boundaries', () => {
       emit.mock.calls.filter(
         ([event]) =>
           isDefined(event) &&
-          event.objectMetadataNameSingular === 'agentChatThread' &&
+          event.objectMetadataNameSingular === 'inboxThread' &&
           event.action === DatabaseEventAction.RESTORED &&
           event.events.some(({ recordId }) => recordId === threadId),
       );
@@ -156,12 +166,19 @@ describe('Shared conversation API boundaries', () => {
 
   it('denies a viewer send, restore, queued deletion and cancellation while allowing an editor to delete a queued message', async () => {
     const threadId = await context.createThread(false);
-    const queued = await queue.queueMessage({
-      workspaceId: context.workspaceId,
-      threadId,
-      workspaceMemberId: context.workspaceMemberId,
-      userWorkspaceId: context.userWorkspaceId,
-      text: 'An existing queued message',
+    const queued = await writeChatMemberMessage({
+      actor: {
+        workspaceId: context.workspaceId,
+        workspaceMemberId: context.workspaceMemberId,
+        userWorkspaceId: context.userWorkspaceId,
+      },
+      thread: await context.threadService.getWritableThread({
+        workspaceId: context.workspaceId,
+        workspaceMemberId: context.workspaceMemberId,
+        threadId,
+      }),
+      message: { text: 'An existing queued message' },
+      placement: AgentChatMemberMessagePlacement.QUEUED,
     });
     const streamId = randomUUID();
 
@@ -171,7 +188,7 @@ describe('Shared conversation API boundaries', () => {
       accessLevel: RecordShareAccessLevel.READ,
     });
     await global.testDataSource.query(
-      `UPDATE "${context.schema}"."agentChatThread" SET "activeStreamId" = $2 WHERE id = $1`,
+      `UPDATE "${context.schema}"."inboxThread" SET "activeStreamId" = $2 WHERE id = $1`,
       [threadId, streamId],
     );
     const redis =
@@ -217,7 +234,7 @@ describe('Shared conversation API boundaries', () => {
     ).rejects.toBeDefined();
     expect((await context.readThread(threadId)).deletedAt).not.toBeNull();
     await global.testDataSource.query(
-      `UPDATE "${context.schema}"."agentChatThread" SET "deletedAt" = NULL, "activeStreamId" = NULL WHERE id = $1`,
+      `UPDATE "${context.schema}"."inboxThread" SET "deletedAt" = NULL, "activeStreamId" = NULL WHERE id = $1`,
       [threadId],
     );
     await context.share({
@@ -250,6 +267,7 @@ describe('Shared conversation API boundaries', () => {
     const response = await sendChatParticipationMessage({
       threadId,
       messageId,
+      isAssistantMentioned: true,
     });
 
     expect(response.body.errors).toBeUndefined();
@@ -290,7 +308,7 @@ describe('Shared conversation API boundaries', () => {
     expect((await context.readThread(threadId)).deletedAt).not.toBeNull();
     expect(restores()).toHaveLength(0);
     const messages = await global.testDataSource.query(
-      `SELECT id FROM "${context.schema}"."agentMessage" WHERE id = $1`,
+      `SELECT id FROM "${context.schema}"."inboxMessage" WHERE id = $1`,
       [messageId],
     );
 
@@ -313,6 +331,7 @@ describe('Shared conversation API boundaries', () => {
     });
 
     expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.sendChatMessage.streamId).toBeNull();
     expect(
       response.body.data.sendChatMessage.mentionedParticipantWorkspaceMemberIds,
     ).toEqual([recipientId]);
@@ -382,6 +401,7 @@ describe('Shared conversation API boundaries', () => {
     const response = await sendChatParticipationMessage({
       threadId,
       messageId,
+      isAssistantMentioned: true,
       token: APPLE_JONY_MEMBER_ACCESS_TOKEN,
     });
 
@@ -398,11 +418,9 @@ describe('Shared conversation API boundaries', () => {
         expect.objectContaining({
           id: messageId,
           senderWorkspaceMemberId: WORKSPACE_MEMBER_DATA_SEED_IDS.JONY,
-          senderUserWorkspaceId: USER_WORKSPACE_DATA_SEED_IDS.JONY,
         }),
         expect.objectContaining({
           senderWorkspaceMemberId: null,
-          senderUserWorkspaceId: null,
         }),
       ]),
     );
@@ -416,7 +434,7 @@ describe('Shared conversation API boundaries', () => {
     });
   });
 
-  it('does not let ownership bypass a revoked update permission', async () => {
+  it('lets the owner keep writing in their thread after their role loses the update permission', async () => {
     const threadId = context.registerThread();
 
     await setRecordSharingEnabled(false);
@@ -438,13 +456,7 @@ describe('Shared conversation API boundaries', () => {
           });
 
           expect(readable.body.errors).toBeUndefined();
-          expect(sent.body.errors).toBeDefined();
-          expect(
-            await context.chatService.hasMessages({
-              threadId,
-              workspaceId: context.workspaceId,
-            }),
-          ).toBe(false);
+          expect(sent.body.errors).toBeUndefined();
         },
       });
     } finally {
@@ -461,7 +473,7 @@ describe('Shared conversation API boundaries', () => {
     const [{ backendProcessId }]: { backendProcessId: number }[] =
       await runner.query('SELECT pg_backend_pid() AS "backendProcessId"');
     await runner.query(
-      `INSERT INTO "${context.schema}"."agentChatThread" (id, "workspaceMemberId", "_isPrivate") VALUES ($1, $2, true)`,
+      `INSERT INTO "${context.schema}"."inboxThread" (id, "workspaceMemberId", "_isPrivate") VALUES ($1, $2, true)`,
       [threadId, context.workspaceMemberId],
     );
     const sending = sendChatParticipationMessage({
@@ -572,5 +584,9 @@ describe('Shared conversation API boundaries', () => {
     expect(response.body.errors).toBeUndefined();
     expect(response.body.data.stopAgentChatStream).toBe(true);
     expect((await context.readThread(threadId)).activeStreamId).toBeNull();
+  });
+
+  afterAll(async () => {
+    await revokeRoleWideAccessToChannelObjects();
   });
 });

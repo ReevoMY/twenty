@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { stop } from 'esbuild';
 import { EMPTY_YARN_LOCK_CONTENT } from 'twenty-shared/application';
+import { isDefined } from 'twenty-shared/utils';
 import {
   afterAll,
   afterEach,
@@ -25,6 +26,11 @@ import {
   vi,
 } from 'vitest';
 
+import {
+  parseSingleJsonLine,
+  runCliForTest,
+} from '@/__tests__/utils/run-cli-for-test';
+import { sendJson, startTestServer } from '@/__tests__/utils/start-test-server';
 import { buildTestAppWorker } from '@/app/__tests__/utils/build-test-app-worker';
 import { buildAndValidateManifest } from '@/app/manifest/build-and-validate-manifest';
 import { buildManifest } from '@/app/manifest/manifest-build';
@@ -221,6 +227,45 @@ describe('CLI manifest fixtures and worker transport', () => {
     await rm(root, { recursive: true, force: true });
   });
 
+  it.each(['plan', 'apply'])(
+    'stops %s before contacting the workspace when component imports are missing',
+    async (command) => {
+      const appPath = await copyFixture('minimal-app');
+      await writeFile(
+        join(appPath, 'missing-import.tsx'),
+        `import { defineFrontComponent } from 'twenty-sdk/define';
+import { Hello } from './missing-helper';
+export default defineFrontComponent({
+  universalIdentifier: 'fefefefe-fefe-4efe-8efe-fefefefefefe',
+  component: Hello,
+});`,
+      );
+      const server = await startTestServer((_request, response) =>
+        sendJson(response, 500, { message: 'Unexpected workspace request' }),
+      );
+      vi.stubEnv('TWENTY_API_URL', server.url);
+      vi.stubEnv('TWENTY_API_KEY', 'missing-import-test-key');
+      vi.stubEnv('TWENTY_REMOTE', '');
+      try {
+        const result = await runCliForTest([
+          'app',
+          command,
+          '--path',
+          appPath,
+          '--json',
+          '--no-input',
+        ]);
+        expect(result.exitCode).not.toBe(0);
+        expect(parseSingleJsonLine(result.stdout).error.message).toContain(
+          'Could not resolve "./missing-helper"',
+        );
+        expect(server.requests).toHaveLength(0);
+      } finally {
+        await server.close();
+      }
+    },
+  );
+
   it('covers every repository fixture', async () => {
     expect(
       (await readdir(FIXTURES_DIRECTORY, { withFileTypes: true }))
@@ -387,7 +432,7 @@ export default defineWorkflow({
       expect(result.filePaths.workflows).toEqual(['my.workflow.ts']);
     }
 
-    await writeWorkflow('CODE');
+    await writeWorkflow('TRANSLATE');
     const invalidResult = await compareManifest(appPath);
 
     expect(invalidResult.success).toBe(false);
@@ -397,6 +442,73 @@ export default defineWorkflow({
       );
     }
   }, 60000);
+
+  it.each([undefined, false, true])(
+    'matches one health check with member opt-in %s and rejects a second declaration',
+    async (runOnUserPreferences) => {
+      const appPath = await copyFixture('minimal-app');
+      const writeHealthCheck = ({
+        fileName,
+        universalIdentifier,
+        runOnUserPreferences,
+      }: {
+        fileName: string;
+        universalIdentifier: string;
+        runOnUserPreferences?: boolean;
+      }) =>
+        writeFile(
+          join(appPath, fileName),
+          `import { defineHealthCheck } from 'twenty-sdk/define';
+
+export default defineHealthCheck({
+  universalIdentifier: '${universalIdentifier}',
+  name: '${fileName}',
+  ${isDefined(runOnUserPreferences) ? `runOnUserPreferences: ${runOnUserPreferences},` : ''}
+  handler: () => ({ status: 'OK' }),
+});
+`,
+        );
+
+      await writeHealthCheck({
+        fileName: 'health-check.ts',
+        universalIdentifier: 'e1e2e3e4-e5e6-4000-8000-000000000070',
+        runOnUserPreferences,
+      });
+      const result = await compareManifest(appPath);
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const healthCheckLogicFunction = result.manifest.logicFunctions.find(
+          ({ universalIdentifier }) =>
+            universalIdentifier === 'e1e2e3e4-e5e6-4000-8000-000000000070',
+        );
+
+        expect(healthCheckLogicFunction).toBeDefined();
+        expect(healthCheckLogicFunction).not.toHaveProperty(
+          'runOnUserPreferences',
+        );
+        expect(result.manifest.application.healthCheckLogicFunction).toEqual({
+          universalIdentifier: 'e1e2e3e4-e5e6-4000-8000-000000000070',
+          ...(isDefined(runOnUserPreferences) ? { runOnUserPreferences } : {}),
+        });
+      }
+
+      await writeHealthCheck({
+        fileName: 'second-health-check.ts',
+        universalIdentifier: 'e1e2e3e4-e5e6-4000-8000-000000000071',
+        runOnUserPreferences: true,
+      });
+      const duplicateResult = await compareManifest(appPath);
+
+      expect(duplicateResult.success).toBe(false);
+      if (!duplicateResult.success) {
+        expect(duplicateResult.errors).toContain(
+          'Only one health check is allowed per application',
+        );
+      }
+    },
+    60000,
+  );
 
   it('keeps evaluated source output and workspace credentials outside the manifest result', async () => {
     const appPath = await copyFixture('minimal-app');

@@ -5,33 +5,31 @@ import { useLingui } from '@lingui/react/macro';
 import { isDefined, normalizeIframeOrigin } from 'twenty-shared/utils';
 import { useToast } from 'twenty-ui/components/feedback';
 import { Section } from 'twenty-ui/components/layout';
-import { IconPlus, IconTrash } from 'twenty-ui/icon';
 import { Button } from 'twenty-ui/primitives/input';
+import { Text } from 'twenty-ui/primitives/typography';
 import { themeCssVariables } from 'twenty-ui/theme';
 
 import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
-import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
+import { SettingsSecurityAddWebsiteForm } from '@/settings/security/components/SettingsSecurityAddWebsiteForm';
+import { SettingsSecurityIframeOriginsTable } from '@/settings/security/components/SettingsSecurityIframeOriginsTable';
+import { SETTINGS_GENERAL_PAGE } from '@/settings/workspace/constants/SettingsGeneralPage';
+import { SETTINGS_GENERAL_SECTION_IDS } from '@/settings/workspace/constants/SettingsGeneralSectionIds';
+import { SETTINGS_GENERAL_TABS } from '@/settings/workspace/constants/SettingsGeneralTabs';
 import {
   GetWorkspaceAllowedEmbeddingOriginsDocument,
   UpdateWorkspaceAllowedEmbeddingOriginsDocument,
 } from '~/generated-metadata/graphql';
 
-const StyledList = styled.div`
+const StyledContent = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${themeCssVariables.spacing[3]};
+  gap: ${themeCssVariables.spacing[4]};
 `;
 
-const StyledRow = styled.div`
-  align-items: center;
-  display: flex;
-  gap: ${themeCssVariables.spacing[2]};
-  justify-content: space-between;
-`;
-
-const StyledOrigin = styled.span`
-  overflow-wrap: anywhere;
-`;
+const EMBEDDING_SECTION =
+  SETTINGS_GENERAL_PAGE.tabs[SETTINGS_GENERAL_TABS.TABS_IDS.SECURITY].sections[
+    SETTINGS_GENERAL_SECTION_IDS.EMBEDDING
+  ];
 
 export const SettingsSecurityIframeOrigins = () => {
   const { t } = useLingui();
@@ -78,9 +76,7 @@ export const SettingsSecurityIframeOrigins = () => {
     const origin = normalizeIframeOrigin(originInput.trim());
 
     if (!isDefined(origin)) {
-      setError(
-        t`Enter an HTTP or HTTPS origin without a path or wildcard, such as https://portal.example.com.`,
-      );
+      setError(t`Enter an HTTP or HTTPS origin without a path or wildcard.`);
 
       return;
     }
@@ -94,56 +90,34 @@ export const SettingsSecurityIframeOrigins = () => {
   return (
     <Section.Root>
       <Section.Header
-        title={t`Iframe embedding`}
+        title={t(EMBEDDING_SECTION.label)}
         description={t`Websites allowed to embed this workspace. Only add ones you fully trust.`}
       />
-      <StyledList>
+      <StyledContent>
         {isDefined(policyError) && (
           <>
-            <StyledOrigin role="alert">{t`Unable to load embedding settings.`}</StyledOrigin>
+            <Text role="alert">{t`Unable to load embedding settings.`}</Text>
             <Button onClick={() => refetch()}>{t`Retry`}</Button>
           </>
         )}
-        {origins.map((origin) => (
-          <StyledRow key={origin}>
-            <StyledOrigin>{origin}</StyledOrigin>
-            <Button
-              aria-label={t`Remove ${origin}`}
-              startIcon={<IconTrash size={16} />}
-              variant="outline"
-              size="sm"
-              disabled={isDisabled}
-              onClick={() => saveOrigin('remove', origin)}
-            >
-              {t`Remove`}
-            </Button>
-          </StyledRow>
-        ))}
-        <SettingsTextInput
+        <SettingsSecurityAddWebsiteForm
           instanceId="allowed-iframe-origin"
-          label={t`Allowed origin`}
           placeholder="https://portal.example.com"
           value={originInput}
           disabled={isDisabled}
+          error={error}
           onChange={(value) => {
             setOriginInput(value);
             setError(undefined);
           }}
-          onInputEnter={handleAddOrigin}
-          error={error}
+          onSubmit={() => void handleAddOrigin()}
         />
-        <StyledRow>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isDisabled || originInput.trim() === ''}
-            startIcon={<IconPlus size={16} />}
-            onClick={handleAddOrigin}
-          >
-            {t`Add origin`}
-          </Button>
-        </StyledRow>
-      </StyledList>
+        <SettingsSecurityIframeOriginsTable
+          disabled={isDisabled}
+          origins={origins}
+          onRemove={(origin) => void saveOrigin('remove', origin)}
+        />
+      </StyledContent>
     </Section.Root>
   );
 };

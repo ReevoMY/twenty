@@ -4,6 +4,7 @@ import { getFieldMetadataItemById } from '@/object-metadata/utils/getFieldMetada
 import { resolveOpenRecordIn } from '@/object-record/record-index/utils/resolveOpenRecordIn';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 import { type FrontComponentToolCall } from 'twenty-sdk/front-component';
+import { type ToolCallApprovalResponse } from 'twenty-shared/ai';
 import { useLingui } from '@lingui/react/macro';
 import { isNonEmptyString } from '@sniptt/guards';
 import { useRef } from 'react';
@@ -28,7 +29,7 @@ import {
 } from 'twenty-shared/types';
 
 import { serializePlainTextAsAdvancedTextEditorDocument } from '@/advanced-text-editor/utils/serializePlainTextAsAdvancedTextEditorDocument';
-import { useOpenAskAiPageWithPreprompt } from '@/ai/hooks/useOpenAskAiPageWithPreprompt';
+import { useOpenAskAiPageWithPreprompt } from '@/ai-chat/composer/hooks/useOpenAskAiPageWithPreprompt';
 import { currentUserState } from '@/auth/states/currentUserState';
 import { useCommandMenuConfirmationModal } from '@/command-menu-item/confirmation-modal/hooks/useCommandMenuConfirmationModal';
 import { useUnmountCommand } from '@/command-menu-item/engine-command/hooks/useUnmountEngineCommand';
@@ -38,6 +39,7 @@ import { contextStoreRecordShowParentViewComponentState } from '@/context-store/
 import { useDirectFileUpload } from '@/file/hooks/useDirectFileUpload';
 import { useFrontComponentApplicationTokenPair } from '@/front-components/hooks/useFrontComponentApplicationTokenPair';
 import { getMediaFileExtension } from '@/front-components/media-session/utils/getMediaFileExtension';
+import { isNonEmptyBlob } from '@/front-components/utils/isNonEmptyBlob';
 import { setRecordPageActiveTabId } from '@/page-layout/utils/setRecordPageActiveTabId';
 import { useNavigateSidePanel } from '@/side-panel/hooks/useNavigateSidePanel';
 import { useOpenComposeEmailInSidePanel } from '@/side-panel/hooks/useOpenComposeEmailInSidePanel';
@@ -53,10 +55,15 @@ import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/use
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
 import { useStore } from 'jotai';
-import { CustomError, getAppPath, isDefined } from 'twenty-shared/utils';
+import {
+  CustomError,
+  getAppPath,
+  isDefined,
+  isPlainObject,
+} from 'twenty-shared/utils';
 import { doNotTranslate } from 'twenty-shared/i18n';
 import { useToast } from 'twenty-ui/components/feedback';
-import { useIcons } from 'twenty-ui/icon';
+import { useIcons } from 'twenty-ui/icon/provider';
 import { useIsMobile } from 'twenty-ui/utilities';
 import { FileFolder } from '~/generated-metadata/graphql';
 import { useCopyToClipboard } from '~/hooks/useCopyToClipboard';
@@ -131,6 +138,7 @@ export const useFrontComponentExecutionContext = ({
   objectNameSingular,
   timelineActivityId,
   toolCall,
+  onToolCallApprovalAnswer,
   colorScheme,
 }: {
   frontComponentId: string;
@@ -141,6 +149,7 @@ export const useFrontComponentExecutionContext = ({
   objectNameSingular?: string;
   timelineActivityId?: string;
   toolCall?: FrontComponentToolCall;
+  onToolCallApprovalAnswer?: (response: ToolCallApprovalResponse) => void;
   colorScheme: 'light' | 'dark';
 }): {
   executionContext: FrontComponentExecutionContext;
@@ -301,10 +310,10 @@ export const useFrontComponentExecutionContext = ({
           objectOpenRecordIn:
             objectMetadataItem?.openRecordIn ?? ObjectOpenRecordIn.USER_CHOICE,
           openRecordInPreference: store.get(openRecordInPreferenceState.atom),
-          canDisplaySidePanel: !isMobile,
+          isMobile,
         });
 
-        if (resolvedOpenRecordIn === OpenRecordIn.RECORD_PAGE) {
+        if (resolvedOpenRecordIn !== OpenRecordIn.SIDE_PANEL) {
           if (isDefined(tab)) {
             setRecordPageActiveTabId({
               recordId,
@@ -502,6 +511,27 @@ export const useFrontComponentExecutionContext = ({
       setCommandMenuItemProgress(Math.max(0, Math.min(100, progress)));
     };
 
+  const answerToolCallApproval: FrontComponentHostCommunicationApi['answerToolCallApproval'] =
+    async (response) => {
+      if (
+        toolCall?.status !== 'approval-requested' ||
+        !isDefined(onToolCallApprovalAnswer) ||
+        !isPlainObject(response)
+      ) {
+        return;
+      }
+
+      const isValidAnswer =
+        response.decision === 'reject' ||
+        (response.decision === 'approve' &&
+          (!isDefined(response.arguments) ||
+            isPlainObject(response.arguments)));
+
+      if (isValidAnswer) {
+        onToolCallApprovalAnswer(response);
+      }
+    };
+
   const copyToClipboard: FrontComponentHostCommunicationApi['copyToClipboard'] =
     async (text) => {
       if (!isNonEmptyString(text)) {
@@ -529,8 +559,7 @@ export const useFrontComponentExecutionContext = ({
     async (file, params) => {
       // Sandboxed input; fieldMetadataId is mandatory since a file uploaded outside a FILES field could never be attached and would leak.
       if (
-        !(file instanceof Blob) ||
-        file.size === 0 ||
+        !isNonEmptyBlob(file) ||
         !isDefined(params) ||
         !isNonEmptyString(params.fieldMetadataId)
       ) {
@@ -640,6 +669,7 @@ export const useFrontComponentExecutionContext = ({
       closeSidePanel,
       updateProgress,
       copyToClipboard,
+      answerToolCallApproval,
       uploadFile: hostUploadFile,
       storageSet,
       storageDelete,

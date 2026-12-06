@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 
+import { AgentChatThreadConversationType } from 'twenty-shared/ai';
 import { isDefined } from 'twenty-shared/utils';
-import { type EntityManager } from 'typeorm';
 
-import { type PrivateRecordInsertSql } from 'src/engine/permissions/private-record/utils/build-private-record-insert-sql.util';
+import { IS_PRIVATE_COLUMN_NAME } from 'src/engine/permissions/private-record/constants/is-private-column-name.constant';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import { AGENT_CHAT_THREAD_PARTICIPANT_COLUMN_NAMES } from 'src/engine/metadata-modules/ai/ai-chat/constants/agent-chat-thread-participant-column-names.constant';
 import { AGENT_CHAT_THREAD_ACTIVITY_COLUMNS } from 'src/engine/metadata-modules/ai/ai-chat/constants/agent-chat-thread-activity-columns.constant';
 import { AGENT_CHAT_THREAD_SNOOZE_END_JOB_RETRY_OPTIONS } from 'src/engine/metadata-modules/ai/ai-chat/constants/agent-chat-thread-snooze-end-job-retry-options.constant';
 import { AGENT_CHAT_THREAD_SNOOZE_END_RECHECK_MINIMUM_DELAY_MS } from 'src/engine/metadata-modules/ai/ai-chat/constants/agent-chat-thread-snooze-end-recheck-minimum-delay-ms.constant';
@@ -22,15 +23,19 @@ import { type AgentHistoryTransactionScope } from 'src/engine/metadata-modules/a
 import { type AgentChatThreadAccessArgs } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-chat-thread-access-args.type';
 import { type AgentChatThreadWriteStep } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-chat-thread-write-step.type';
 import { type AgentChatThreadParticipantRow } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-chat-thread-participant-row.type';
+import { type AgentChatThreadParticipantWrite } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-chat-thread-participant-write.type';
 import { type AgentChatThreadActivity } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-chat-thread-activity.type';
 import { buildAgentChatThreadParticipantOwnerShareInsert } from 'src/engine/metadata-modules/ai/ai-chat/utils/build-agent-chat-thread-participant-owner-share-insert.util';
 import { buildAgentChatThreadActivitySetClause } from 'src/engine/metadata-modules/ai/ai-chat/utils/build-agent-chat-thread-activity-set-clause.util';
 import { buildAgentChatThreadParticipantLockKey } from 'src/engine/metadata-modules/ai/ai-chat/utils/build-agent-chat-thread-participant-lock-key.util';
-import { getAgentChatThreadParticipantTable } from 'src/engine/metadata-modules/ai/ai-chat/utils/get-agent-chat-thread-participant-table.util';
 import { throwAgentChatThreadNotFound } from 'src/engine/metadata-modules/ai/ai-chat/utils/throw-agent-chat-thread-not-found.util';
 import { findAgentChatSnoozeRemainingDelay } from 'src/engine/metadata-modules/ai/ai-chat/utils/find-agent-chat-snooze-remaining-delay.util';
 import { AgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/agent-history-repository';
 import { InjectAgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/inject-agent-history-repository.decorator';
+import {
+  type AgentHistoryStorageContext,
+  AgentHistoryWorkspaceStorageService,
+} from 'src/engine/metadata-modules/ai/ai-history/services/agent-history-workspace-storage.service';
 import { AgentChatThreadWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/agent-chat-thread.workspace-entity';
 import {
   AiException,
@@ -42,12 +47,10 @@ import {
 } from 'src/engine/permissions/permissions.exception';
 import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
 
-type BuildParticipantWriteQuery = (
-  tables: {
-    participantTable: string;
-    threadTable: string;
-  } & PrivateRecordInsertSql,
-) => string;
+type BuildParticipantWriteQuery = (tables: {
+  participantTable: string;
+  threadTable: string;
+}) => string;
 
 const NEXT_PARTICIPANT_UPDATED_AT = `GREATEST(clock_timestamp(), participant."updatedAt" + interval '1 millisecond')`;
 
@@ -59,13 +62,9 @@ const PARTICIPANT_LOCK_QUERY =
   'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
 // Saved as ended when already due, since its queued end may have run before this write
-const buildSnoozeQuery: BuildParticipantWriteQuery = ({
-  participantTable,
-  privateColumn,
-  privateValue,
-}) =>
-  `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn}, "archivedAt", "snoozedUntil", "isSubscribed")
-   VALUES ($1, $2${privateValue}, CASE WHEN $3::timestamptz <= clock_timestamp() THEN NULL ELSE clock_timestamp() END, $3, true)
+const buildSnoozeQuery: BuildParticipantWriteQuery = ({ participantTable }) =>
+  `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}", "archivedAt", "snoozedUntil", "isSubscribed")
+   VALUES ($1, $2, true, CASE WHEN $3::timestamptz <= clock_timestamp() THEN NULL ELSE clock_timestamp() END, $3, true)
    ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
      "archivedAt" = EXCLUDED."archivedAt",
      "snoozedUntil" = EXCLUDED."snoozedUntil",
@@ -84,6 +83,19 @@ const buildMentionResolutionQuery = ({
      AND ${AGENT_CHAT_HAS_UNRESOLVED_MENTION_PREDICATE}
    RETURNING *`;
 
+// For archiving on a member's behalf: an UPDATE that skips a member who does
+// not follow the chat, where ARCHIVE would subscribe them
+const buildArchiveIfFollowingQuery: BuildParticipantWriteQuery = ({
+  participantTable,
+}) =>
+  `UPDATE ${participantTable} AS participant
+   SET "archivedAt" = clock_timestamp(),
+     "snoozedUntil" = NULL,
+     "mentionsResolvedAt" = ${ALL_MENTIONS_RESOLVED_AT},
+     "updatedAt" = ${NEXT_PARTICIPANT_UPDATED_AT}
+   WHERE "threadId" = $1 AND "workspaceMemberId" = $2 AND "isSubscribed"
+   RETURNING *`;
+
 // Mirrored by applyAgentChatInboxAction for the optimistic copy
 const INBOX_ACTION_QUERIES: Record<
   AgentChatInboxAction,
@@ -91,37 +103,24 @@ const INBOX_ACTION_QUERIES: Record<
 > = {
   // Read up to what the thread holds now, never past it, and never back.
   // Reading or marking unread tracks a chat without following it
-  [AgentChatInboxAction.READ]: ({
-    participantTable,
-    threadTable,
-    privateColumn,
-    privateValue,
-  }) =>
-    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn}, "lastReadAt", "isSubscribed")
-     SELECT thread.id, $2${privateValue}, thread."lastActivityAt", false FROM ${threadTable} thread WHERE thread.id = $1
+  [AgentChatInboxAction.READ]: ({ participantTable, threadTable }) =>
+    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}", "lastReadAt", "isSubscribed")
+     SELECT thread.id, $2, true, thread."lastActivityAt", false FROM ${threadTable} thread WHERE thread.id = $1
      ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
        "lastReadAt" = GREATEST(participant."lastReadAt", EXCLUDED."lastReadAt"),
        "mentionsResolvedAt" = ${ALL_MENTIONS_RESOLVED_AT},
        "updatedAt" = ${NEXT_PARTICIPANT_UPDATED_AT}
      RETURNING *`,
-  [AgentChatInboxAction.UNREAD]: ({
-    participantTable,
-    privateColumn,
-    privateValue,
-  }) =>
-    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn}, "lastReadAt", "isSubscribed")
-     VALUES ($1, $2${privateValue}, NULL, false)
+  [AgentChatInboxAction.UNREAD]: ({ participantTable }) =>
+    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}", "lastReadAt", "isSubscribed")
+     VALUES ($1, $2, true, NULL, false)
      ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
        "lastReadAt" = NULL,
        "updatedAt" = ${NEXT_PARTICIPANT_UPDATED_AT}
      RETURNING *`,
-  [AgentChatInboxAction.ARCHIVE]: ({
-    participantTable,
-    privateColumn,
-    privateValue,
-  }) =>
-    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn}, "archivedAt", "isSubscribed")
-     VALUES ($1, $2${privateValue}, clock_timestamp(), true)
+  [AgentChatInboxAction.ARCHIVE]: ({ participantTable }) =>
+    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}", "archivedAt", "isSubscribed")
+     VALUES ($1, $2, true, clock_timestamp(), true)
      ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
        "archivedAt" = EXCLUDED."archivedAt",
        "snoozedUntil" = NULL,
@@ -130,39 +129,27 @@ const INBOX_ACTION_QUERIES: Record<
        "updatedAt" = ${NEXT_PARTICIPANT_UPDATED_AT}
      RETURNING *`,
   [AgentChatInboxAction.SNOOZE]: buildSnoozeQuery,
-  [AgentChatInboxAction.MOVE_TO_INBOX]: ({
-    participantTable,
-    privateColumn,
-    privateValue,
-  }) =>
-    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn})
-     VALUES ($1, $2${privateValue})
+  [AgentChatInboxAction.MOVE_TO_INBOX]: ({ participantTable }) =>
+    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}")
+     VALUES ($1, $2, true)
      ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
        "archivedAt" = NULL,
        "snoozedUntil" = NULL,
        "isSubscribed" = true,
        "updatedAt" = ${NEXT_PARTICIPANT_UPDATED_AT}
      RETURNING *`,
-  [AgentChatInboxAction.SUBSCRIBE]: ({
-    participantTable,
-    privateColumn,
-    privateValue,
-  }) =>
-    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn})
-     VALUES ($1, $2${privateValue})
+  [AgentChatInboxAction.SUBSCRIBE]: ({ participantTable }) =>
+    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}")
+     VALUES ($1, $2, true)
      ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
        "isSubscribed" = true,
        "updatedAt" = ${NEXT_PARTICIPANT_UPDATED_AT}
      RETURNING *`,
   // Files the chat under done and keeps it there whatever happens in it,
   // until the member is mentioned or writes in it again
-  [AgentChatInboxAction.UNSUBSCRIBE]: ({
-    participantTable,
-    privateColumn,
-    privateValue,
-  }) =>
-    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn}, "isSubscribed", "archivedAt")
-     VALUES ($1, $2${privateValue}, false, clock_timestamp())
+  [AgentChatInboxAction.UNSUBSCRIBE]: ({ participantTable }) =>
+    `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}", "isSubscribed", "archivedAt")
+     VALUES ($1, $2, true, false, clock_timestamp())
      ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
        "isSubscribed" = false,
        "archivedAt" = EXCLUDED."archivedAt",
@@ -185,8 +172,9 @@ const EMPTY_OPEN_THREADS_SUMMARY: AgentChatOpenThreadsSummaryDTO = {
   hasUnreadAssignedThread: false,
 };
 
-const PARTICIPANT_COLUMNS = `id, "workspaceMemberId", "threadId", "lastReadAt", "archivedAt", "snoozedUntil", "isSubscribed", "lastMentionedAt", "mentionsResolvedAt", "updatedAt"`;
-
+const PARTICIPANT_COLUMNS = AGENT_CHAT_THREAD_PARTICIPANT_COLUMN_NAMES.map(
+  (columnName) => `"${columnName}"`,
+).join(', ');
 // Timestamps compared against thread.lastActivityAt are stamped by Postgres
 // (clock_timestamp), so ordering follows the database rather than app servers.
 // Every row is granted to its member, and every change to it is sent as a
@@ -201,6 +189,7 @@ export class AgentChatThreadParticipantService {
     @InjectMessageQueue(MessageQueue.delayedJobsQueue)
     private readonly delayedJobsQueueService: MessageQueueService,
     private readonly workspaceOrmManager: WorkspaceOrmManager,
+    private readonly storageService: AgentHistoryWorkspaceStorageService,
   ) {}
 
   async updateInboxState({
@@ -210,12 +199,16 @@ export class AgentChatThreadParticipantService {
     writeThread,
     workspaceId,
     workspaceMemberId,
+    isArchivedOnlyIfFollowing = false,
   }: Omit<AgentChatThreadAccessArgs, 'threadId'> & {
     threadIds: string[];
     action: AgentChatInboxAction;
     snoozedUntil: Date | null;
     writeThread?: AgentChatThreadWriteStep;
+    isArchivedOnlyIfFollowing?: boolean;
   }): Promise<AgentChatThreadParticipantDTO[]> {
+    const isArchiveIfFollowing =
+      isArchivedOnlyIfFollowing && action === AgentChatInboxAction.ARCHIVE;
     const isSnooze = action === AgentChatInboxAction.SNOOZE;
     const snoozeEnd = isSnooze ? snoozedUntil : null;
 
@@ -262,55 +255,18 @@ export class AgentChatThreadParticipantService {
     };
 
     return this.write(
-      { ...memberArgs, threadIds: uniqueThreadIds, isEveryRowRequired: true },
-      INBOX_ACTION_QUERIES[action],
+      {
+        ...memberArgs,
+        threadIds: uniqueThreadIds,
+        isEveryRowRequired: !isArchiveIfFollowing,
+      },
+      isArchiveIfFollowing
+        ? buildArchiveIfFollowingQuery
+        : INBOX_ACTION_QUERIES[action],
       isSnooze ? [snoozeEnd] : [],
       action === AgentChatInboxAction.UNSUBSCRIBE
         ? assertIsNotAssignee
         : writeThread,
-    );
-  }
-
-  // A mention brings the chat back unread for the mentioned member, who the
-  // caller has already checked can reply in it, and follows it again for a
-  // member who had unsubscribed
-  async markAsMentioned({
-    threadId,
-    ...args
-  }: AgentChatThreadAccessArgs): Promise<void> {
-    await this.write(
-      { ...args, threadIds: [threadId] },
-      ({ participantTable, privateColumn, privateValue }) =>
-        `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn}, "lastMentionedAt")
-         VALUES ($1, $2${privateValue}, clock_timestamp())
-         ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
-           "lastReadAt" = NULL,
-           "archivedAt" = NULL,
-           "snoozedUntil" = NULL,
-           "isSubscribed" = true,
-           "lastMentionedAt" = GREATEST(
-             EXCLUDED."lastMentionedAt",
-             participant."lastMentionedAt" + interval '1 millisecond',
-             participant."mentionsResolvedAt" + interval '1 millisecond'
-           ),
-           "updatedAt" = ${NEXT_PARTICIPANT_UPDATED_AT}
-         RETURNING *`,
-    );
-  }
-
-  async deliverToInbox(args: AgentChatThreadAccessArgs): Promise<void> {
-    await this.write(
-      { ...args, threadIds: [args.threadId] },
-      ({ participantTable, privateColumn, privateValue }) =>
-        `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn})
-         VALUES ($1, $2${privateValue})
-         ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
-           "lastReadAt" = NULL,
-           "archivedAt" = NULL,
-           "snoozedUntil" = NULL,
-           "isSubscribed" = true,
-           "updatedAt" = ${NEXT_PARTICIPANT_UPDATED_AT}
-         RETURNING *`,
     );
   }
 
@@ -337,13 +293,15 @@ export class AgentChatThreadParticipantService {
     await this.sharingService.assertHasMentionResolutionOrThrow(
       args.workspaceId,
     );
+    const { table } = this.storageService.getContext(args.workspaceId);
+
     // Taken by the writes on the other pool too, so before and after stay this write's
     await scope.executeRawQuery(PARTICIPANT_LOCK_QUERY, [
       buildAgentChatThreadParticipantLockKey(args),
     ]);
     await scope.executeRawQuery(
       buildMentionResolutionQuery({
-        participantTable: getAgentChatThreadParticipantTable(args.workspaceId),
+        participantTable: table('agentChatThreadParticipant'),
       }),
       [args.threadId, args.workspaceMemberId],
     );
@@ -364,9 +322,9 @@ export class AgentChatThreadParticipantService {
   }): Promise<void> {
     await this.write(
       { ...args, threadIds: [threadId] },
-      ({ participantTable, threadTable, privateColumn, privateValue }) =>
-        `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn}, "lastReadAt")
-         SELECT thread.id, $2${privateValue}, CASE WHEN $3::boolean THEN thread."lastActivityAt" END
+      ({ participantTable, threadTable }) =>
+        `INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}", "lastReadAt")
+         SELECT thread.id, $2, true, CASE WHEN $3::boolean THEN thread."lastActivityAt" END
          FROM ${threadTable} thread WHERE thread.id = $1
          ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
            "lastReadAt" = CASE WHEN $3::boolean THEN participant."lastReadAt" END,
@@ -440,7 +398,7 @@ export class AgentChatThreadParticipantService {
 
     const participant = await this.threadRepository.query(
       args.workspaceId,
-      ({ manager }) => this.findOne({ manager, ...args }),
+      ({ manager, table }) => this.findOne({ manager, table, ...args }),
     );
 
     return participant?.isSubscribed ?? false;
@@ -454,7 +412,7 @@ export class AgentChatThreadParticipantService {
 
     const participant = await this.threadRepository.query(
       args.workspaceId,
-      ({ manager }) => this.findOne({ manager, ...args }),
+      ({ manager, table }) => this.findOne({ manager, table, ...args }),
     );
 
     if (!isDefined(participant)) {
@@ -476,19 +434,17 @@ export class AgentChatThreadParticipantService {
     threadId,
     text,
   }: AgentChatThreadAccessArgs & {
-    text: string;
+    text: string | null;
   }): Promise<AgentChatThreadActivity> {
-    const participantTable = getAgentChatThreadParticipantTable(workspaceId);
     const participantObjectMetadataId =
       await this.sharingService.getParticipantObjectMetadataId(workspaceId);
-    const { privateColumn, privateValue } =
-      await this.sharingService.getPrivateRecordInsertSql(workspaceId);
 
     const { rows, before, after } = await this.threadRepository.query(
       workspaceId,
       async ({ manager, table }) => {
         const before = await this.findOne({
           manager,
+          table,
           workspaceId,
           workspaceMemberId,
           threadId,
@@ -507,8 +463,8 @@ export class AgentChatThreadParticipantService {
              WHERE id = $1
              RETURNING id, ${AGENT_CHAT_THREAD_ACTIVITY_COLUMNS}
            ), participant AS (
-             INSERT INTO ${participantTable} AS participant ("threadId", "workspaceMemberId"${privateColumn}, "lastReadAt")
-             SELECT thread.id, $2${privateValue}, thread."lastActivityAt" FROM thread
+             INSERT INTO ${table('agentChatThreadParticipant')} AS participant ("threadId", "workspaceMemberId", "${IS_PRIVATE_COLUMN_NAME}", "lastReadAt")
+             SELECT thread.id, $2, true, thread."lastActivityAt" FROM thread
              ON CONFLICT ("threadId", "workspaceMemberId") DO UPDATE SET
                "lastReadAt" = GREATEST(participant."lastReadAt", EXCLUDED."lastReadAt"),
                "archivedAt" = NULL,
@@ -525,6 +481,7 @@ export class AgentChatThreadParticipantService {
 
         const after = await this.findOne({
           manager,
+          table,
           workspaceId,
           workspaceMemberId,
           threadId,
@@ -560,11 +517,11 @@ export class AgentChatThreadParticipantService {
   }): Promise<number> {
     const [{ memberCount }] = await this.threadRepository.query(
       workspaceId,
-      ({ manager }) =>
+      ({ manager, table }) =>
         manager.query<{ memberCount: number }[]>(
           `SELECT COUNT(DISTINCT member)::int AS "memberCount" FROM (
              SELECT "workspaceMemberId" AS member
-             FROM ${getAgentChatThreadParticipantTable(workspaceId)}
+             FROM ${table('agentChatThreadParticipant')}
              WHERE "threadId" = $1
              UNION SELECT unnest($2::uuid[])
            ) members`,
@@ -586,18 +543,18 @@ export class AgentChatThreadParticipantService {
   >): Promise<AgentChatOpenThreadsSummaryDTO> {
     await this.sharingService.assertHasMentionResolutionOrThrow(workspaceId);
 
-    const authContext = await this.sharingService.getAuthContext({
+    const authContext = await this.sharingService.getAuthContextOrThrow({
       workspaceId,
       workspaceMemberId,
     });
 
+    const { table } = this.storageService.getContext(workspaceId);
+
     const [summary] = await this.workspaceOrmManager
-      .executeInWorkspaceContext(() => {
+      .executeInWorkspaceContext(async () => {
         const repository =
-          this.workspaceOrmManager.getRepositoryWithContextPermissions(
-            'agentChatThread',
-          );
-        const readableThreads = repository
+          this.workspaceOrmManager.getRepository('inboxThread');
+        const readableThreads = await repository
           .createQueryBuilder('thread')
           .select([])
           .addSelect('"thread"."id"', 'id')
@@ -607,6 +564,7 @@ export class AgentChatThreadParticipantService {
             '"thread"."pendingQuestionMessageId"',
             'pendingQuestionMessageId',
           )
+          .addSelect('"thread"."conversationType"', 'conversationType')
           .applyRowLevelPermissions();
 
         return repository.executeRaw<
@@ -616,17 +574,21 @@ export class AgentChatThreadParticipantService {
           >
         >(
           `WITH open_thread AS (
-             SELECT thread."assigneeId", thread."pendingQuestionMessageId", ${AGENT_CHAT_HAS_UNRESOLVED_MENTION_PREDICATE} AS "hasUnresolvedMention",
+             SELECT thread."assigneeId", thread."pendingQuestionMessageId", thread."conversationType", ${AGENT_CHAT_HAS_UNRESOLVED_MENTION_PREDICATE} AS "hasUnresolvedMention",
                thread."lastActivityAt" IS NOT NULL
                  AND (participant."lastReadAt" IS NULL OR thread."lastActivityAt" > participant."lastReadAt") AS "isUnread"
              FROM (${readableThreads.getQuery()}) thread
-             JOIN ${getAgentChatThreadParticipantTable(workspaceId)} participant
+             JOIN ${table('agentChatThreadParticipant')} participant
                ON participant."threadId" = thread.id AND participant."workspaceMemberId" = :summaryWorkspaceMemberId
              WHERE ${IS_IN_INBOX}
+           ),
+           triage_thread AS (
+             SELECT * FROM open_thread
+             WHERE "conversationType" <> '${AgentChatThreadConversationType.DIRECT_MESSAGE}'
            )
            SELECT
              COUNT(*)::int AS "openThreadCount",
-             COUNT(*) FILTER (WHERE "isUnread")::int AS "unreadOpenThreadCount",
+             (SELECT COUNT(*) FROM open_thread WHERE "isUnread")::int AS "unreadOpenThreadCount",
              COUNT("pendingQuestionMessageId")::int AS "needsInputThreadCount",
              COUNT(*) FILTER (WHERE "hasUnresolvedMention")::int AS "mentionThreadCount",
              COUNT(*) FILTER (WHERE "assigneeId" = :summaryWorkspaceMemberId)::int AS "assignedToMeThreadCount",
@@ -635,7 +597,7 @@ export class AgentChatThreadParticipantService {
              COALESCE(BOOL_OR("isUnread"), false) AS "hasUnreadOpenThread",
              COALESCE(BOOL_OR("isUnread" AND "hasUnresolvedMention"), false) AS "hasUnreadMentionThread",
              COALESCE(BOOL_OR("isUnread" AND "assigneeId" = :summaryWorkspaceMemberId), false) AS "hasUnreadAssignedThread"
-           FROM open_thread`,
+           FROM triage_thread`,
           {
             ...readableThreads.getParameters(),
             summaryWorkspaceMemberId: workspaceMemberId,
@@ -675,14 +637,15 @@ export class AgentChatThreadParticipantService {
 
   private async findOne({
     manager,
+    table,
     workspaceId,
     workspaceMemberId,
     threadId,
     lock = false,
-  }: AgentChatThreadAccessArgs & {
-    manager: EntityManager;
-    lock?: boolean;
-  }): Promise<AgentChatThreadParticipantRow | null> {
+  }: AgentChatThreadAccessArgs &
+    Pick<AgentHistoryStorageContext, 'manager' | 'table'> & {
+      lock?: boolean;
+    }): Promise<AgentChatThreadParticipantRow | null> {
     // Also taken when the row does not exist yet, so two first writes cannot
     // both send it as created
     if (lock) {
@@ -697,7 +660,7 @@ export class AgentChatThreadParticipantService {
 
     const [participant] = await manager.query<AgentChatThreadParticipantRow[]>(
       `SELECT ${PARTICIPANT_COLUMNS}
-       FROM ${getAgentChatThreadParticipantTable(workspaceId)}
+       FROM ${table('agentChatThreadParticipant')}
        WHERE "threadId" = $1 AND "workspaceMemberId" = $2`,
       [threadId, workspaceMemberId],
     );
@@ -723,6 +686,21 @@ export class AgentChatThreadParticipantService {
     }
   }
 
+  private async emitParticipantWrites({
+    workspaceId,
+    writes,
+  }: {
+    workspaceId: string;
+    writes: AgentChatThreadParticipantWrite[];
+  }): Promise<void> {
+    for (const write of writes) {
+      await this.participantEventService.emitParticipantWritten({
+        workspaceId,
+        ...write,
+      });
+    }
+  }
+
   // Each row is locked while it is read and written, so the change sent is
   // the one this write made; one transaction writes all of them or none
   private async write(
@@ -741,8 +719,6 @@ export class AgentChatThreadParticipantService {
   ): Promise<AgentChatThreadParticipantRow[]> {
     const objectMetadataId =
       await this.sharingService.getParticipantObjectMetadataId(workspaceId);
-    const privateRecordInsertSql =
-      await this.sharingService.getPrivateRecordInsertSql(workspaceId);
 
     const writes = await this.threadRepository.query(
       workspaceId,
@@ -750,10 +726,8 @@ export class AgentChatThreadParticipantService {
         const parameterCount = extraParameters.length + 3;
         const query = `WITH written_participant AS (
              ${buildQuery({
-               participantTable:
-                 getAgentChatThreadParticipantTable(workspaceId),
+               participantTable: table('agentChatThreadParticipant'),
                threadTable: table('agentChatThread'),
-               ...privateRecordInsertSql,
              })}
            ), owner_share AS (
              ${buildAgentChatThreadParticipantOwnerShareInsert({
@@ -763,14 +737,12 @@ export class AgentChatThreadParticipantService {
              })}
            )
            SELECT ${PARTICIPANT_COLUMNS} FROM written_participant`;
-        const writes: {
-          before: AgentChatThreadParticipantRow | null;
-          after: AgentChatThreadParticipantRow;
-        }[] = [];
+        const writes: AgentChatThreadParticipantWrite[] = [];
 
         for (const threadId of threadIds) {
           const before = await this.findOne({
             manager,
+            table,
             workspaceId,
             workspaceMemberId,
             threadId,
@@ -795,13 +767,7 @@ export class AgentChatThreadParticipantService {
       },
     );
 
-    for (const { before, after } of writes) {
-      await this.participantEventService.emitParticipantWritten({
-        workspaceId,
-        before,
-        after,
-      });
-    }
+    await this.emitParticipantWrites({ workspaceId, writes });
 
     return writes.map(({ after }) => after);
   }

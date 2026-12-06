@@ -12,8 +12,20 @@ describe('LinkedIn app deployed functions', () => {
     expect(execution.data).toMatchObject({
       status: 'INFO',
       action: {
-        location: `/settings/accounts/applications/${execution.applicationId}`,
+        location: `/settings/app-preferences/${execution.applicationId}`,
       },
+    });
+  });
+
+  it('binds no channel on install when no LinkedIn account is connected', async () => {
+    const execution = await executeDeployedFunctionOrThrow({
+      functionName: 'linkedin-post-install',
+    });
+
+    expect(execution.status).toBe('SUCCESS');
+    expect(execution.data).toEqual({
+      boundChannelCount: 0,
+      keptOnAllChatsConnectionCount: 0,
     });
   });
 

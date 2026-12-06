@@ -1,26 +1,24 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 
-import { type ToolCategory } from 'twenty-shared/ai';
-import { type PermissionFlagType } from 'twenty-shared/constants';
+import { isSnakeCaseToolName, type ToolCategory } from 'twenty-shared/ai';
 import { isDefined } from 'twenty-shared/utils';
 
 import { type FeatureFlagMap } from 'src/engine/core-modules/feature-flag/interfaces/feature-flag-map.interface';
 import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
 import { DEFINE_TOOL_METADATA_KEY } from 'src/engine/core-modules/tool-provider/constants/define-tool-metadata-key.constant';
 import { BaseTool } from 'src/engine/core-modules/tool-provider/interfaces/base-tool.interface';
-import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
+import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
 import { type DefineToolOptions } from 'src/engine/core-modules/tool-provider/types/define-tool-options.type';
 import { type DefinedTool } from 'src/engine/core-modules/tool-provider/types/defined-tool.type';
 import { type ToolDescriptor } from 'src/engine/core-modules/tool-provider/types/tool-descriptor.type';
 import { type ToolIndexEntry } from 'src/engine/core-modules/tool-provider/types/tool-index-entry.type';
-import { buildInvalidToolArgumentsOutput } from 'src/engine/core-modules/tool-provider/utils/build-invalid-tool-arguments-output.util';
+import { buildInvalidToolArgumentsOutput } from 'src/engine/core-modules/tool/utils/build-invalid-tool-arguments-output.util';
 import { buildToolInputJsonSchemaOrThrow } from 'src/engine/core-modules/tool-provider/utils/build-tool-input-json-schema-or-throw.util';
 import { buildToolNotAvailableOutput } from 'src/engine/core-modules/tool-provider/utils/build-tool-not-available-output.util';
-import { isSnakeCaseToolName } from 'src/engine/core-modules/tool-provider/utils/is-snake-case-tool-name.util';
 import { humanizeToolName } from 'src/engine/core-modules/tool-provider/utils/tool-set-to-descriptors.util';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
-import { PermissionsService } from 'src/engine/permissions/permissions.service';
+import { AccessPolicyService } from 'src/engine/guards/access-policy/access-policy.service';
 
 @Injectable()
 export class DefinedToolRegistryService implements OnModuleInit {
@@ -28,7 +26,7 @@ export class DefinedToolRegistryService implements OnModuleInit {
 
   constructor(
     private readonly discoveryService: DiscoveryService,
-    private readonly permissionsService: PermissionsService,
+    private readonly accessPolicyService: AccessPolicyService,
     private readonly featureFlagService: FeatureFlagService,
   ) {}
 
@@ -54,7 +52,7 @@ export class DefinedToolRegistryService implements OnModuleInit {
   }
 
   async getAvailableDescriptors(
-    context: ToolProviderContext,
+    context: ToolContext,
     {
       categories,
       includeSchemas,
@@ -69,10 +67,6 @@ export class DefinedToolRegistryService implements OnModuleInit {
       await this.featureFlagService.getWorkspaceFeatureFlagsMap(
         context.workspaceId,
       );
-    const grantedByPermissionFlag = new Map<
-      PermissionFlagType,
-      Promise<boolean>
-    >();
 
     const isAvailableByTool = await Promise.all(
       requestedTools.map((definedTool) =>
@@ -80,7 +74,6 @@ export class DefinedToolRegistryService implements OnModuleInit {
           definedTool,
           context,
           featureFlagsMap,
-          grantedByPermissionFlag,
         }),
       ),
     );
@@ -89,7 +82,14 @@ export class DefinedToolRegistryService implements OnModuleInit {
       .filter((_, index) => isAvailableByTool[index])
       .map(
         ({
-          options: { name, description, category, icon },
+          options: {
+            name,
+            description,
+            category,
+            icon,
+            isDestructive,
+            isReadOnly,
+          },
           inputJsonSchema,
         }) => {
           const entry: ToolIndexEntry = {
@@ -99,6 +99,8 @@ export class DefinedToolRegistryService implements OnModuleInit {
             category,
             executionRef: { kind: 'static', toolId: name },
             ...(isDefined(icon) && { icon }),
+            ...(isDestructive && { isDestructive }),
+            ...(isReadOnly && { isReadOnly }),
           };
 
           return includeSchemas
@@ -115,7 +117,7 @@ export class DefinedToolRegistryService implements OnModuleInit {
   }: {
     definedTool: DefinedTool;
     args: Record<string, unknown>;
-    context: ToolProviderContext;
+    context: ToolContext;
   }): Promise<ToolOutput> {
     const { options, tool } = definedTool;
 
@@ -148,46 +150,20 @@ export class DefinedToolRegistryService implements OnModuleInit {
 
   private async isToolAvailableToCaller({
     definedTool: {
-      options: { requiredPermissionFlags, requiredFeatureFlags = [] },
+      options: { accessPolicy },
     },
     context,
     featureFlagsMap,
-    grantedByPermissionFlag = new Map(),
   }: {
     definedTool: DefinedTool;
-    context: ToolProviderContext;
+    context: ToolContext;
     featureFlagsMap: FeatureFlagMap;
-    grantedByPermissionFlag?: Map<PermissionFlagType, Promise<boolean>>;
   }): Promise<boolean> {
-    if (
-      !requiredFeatureFlags.every(
-        (featureFlag) => featureFlagsMap[featureFlag] === true,
-      )
-    ) {
-      return false;
-    }
-
-    const grants = await Promise.all(
-      requiredPermissionFlags.map((permissionFlag) => {
-        const cachedGrant = grantedByPermissionFlag.get(permissionFlag);
-
-        if (isDefined(cachedGrant)) {
-          return cachedGrant;
-        }
-
-        const grant = this.permissionsService.checkRolesPermissions(
-          context.rolePermissionConfig,
-          context.workspaceId,
-          permissionFlag,
-        );
-
-        grantedByPermissionFlag.set(permissionFlag, grant);
-
-        return grant;
-      }),
-    );
-
-    return grants.every((isGranted) => isGranted);
+    return this.accessPolicyService.isToolAccessPolicySatisfied({
+      accessPolicy,
+      authContext: context.authContext,
+      featureFlagsMap,
+    });
   }
 
   private register(options: DefineToolOptions, instance: unknown): void {

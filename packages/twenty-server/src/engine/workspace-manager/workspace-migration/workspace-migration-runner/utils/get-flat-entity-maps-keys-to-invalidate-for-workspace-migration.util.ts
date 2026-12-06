@@ -17,6 +17,25 @@ const EXTRA_AFFECTED_METADATA_NAMES: Partial<
   Record<AllMetadataName, AllMetadataName[]>
 > = {
   index: ['objectMetadata', 'fieldMetadata'],
+  // A field's options are derived from its option rows
+  fieldMetadataOption: ['fieldMetadata'],
+};
+
+const EXTRA_DELETE_AFFECTED_METADATA_NAMES: Partial<
+  Record<AllMetadataName, AllMetadataName[]>
+> = {
+  // Database cascades also invalidate bindings when their parents disappear.
+  fieldMetadata: ['pageLayoutFilterBinding'],
+  objectMetadata: ['pageLayoutFilterBinding'],
+  pageLayout: ['pageLayoutFilterBinding'],
+  pageLayoutFilter: ['pageLayoutFilterBinding'],
+  pageLayoutTab: ['pageLayoutFilterBinding'],
+  pageLayoutWidget: ['pageLayoutFilterBinding'],
+  // Fields aggregate row-level permission predicates that these deletes cascade.
+  role: ['fieldMetadata'],
+  rowLevelPermissionPredicateGroup: ['fieldMetadata'],
+  rowLevelPermissionRule: ['fieldMetadata'],
+  workflow: ['workflowVersion'],
 };
 
 const getUpdateAffectedMetadataNames = ({
@@ -57,6 +76,9 @@ export const getFlatEntityMapsKeysToInvalidateForWorkspaceMigration = (
           })
         : getMetadataRelatedMetadataNames(action.metadataName)),
       ...(EXTRA_AFFECTED_METADATA_NAMES[action.metadataName] ?? []),
+      ...(action.type === 'delete'
+        ? (EXTRA_DELETE_AFFECTED_METADATA_NAMES[action.metadataName] ?? [])
+        : []),
     ];
 
     for (const metadataName of affectedMetadataNames) {

@@ -47,12 +47,12 @@ export default meta;
 
 export type Story = StoryObj<typeof SettingsBuiltInAccountApp>;
 
-export const GoogleGeneralShowsAccountsAndBlocklist: Story = {
+export const GoogleOverviewShowsAccountsAndBlocklist: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
     await userEvent.click(
-      await canvas.findByTestId('tab-general', undefined, { timeout: 3000 }),
+      await canvas.findByRole('link', { name: 'Overview' }, { timeout: 3000 }),
     );
 
     expect(
@@ -152,7 +152,7 @@ export const OutlookHasEmailsAndCalendarTabs: Story = {
     const canvas = within(canvasElement);
 
     await userEvent.click(
-      await canvas.findByTestId('tab-general', undefined, { timeout: 3000 }),
+      await canvas.findByRole('link', { name: 'Overview' }, { timeout: 3000 }),
     );
 
     expect(
@@ -277,13 +277,11 @@ export const OutlookWithoutAccountOffersOutlookOnly: Story = {
     const canvas = within(canvasElement);
 
     expect(
-      await canvas.findByText('Connect with Outlook', undefined, {
+      await canvas.findByText('Connect with Microsoft', undefined, {
         timeout: 3000,
       }),
     ).toBeVisible();
-    expect(
-      canvas.queryByText('Connect with Gmail and Calendar'),
-    ).not.toBeInTheDocument();
+    expect(canvas.queryByText('Connect with Google')).not.toBeInTheDocument();
     expect(canvas.queryByTestId('tab-general')).not.toBeInTheDocument();
     expect(canvas.getByText('Blocklist')).toBeVisible();
   },
@@ -302,7 +300,7 @@ export const AddAccountStartsTheProviderSignIn: Story = {
     const canvas = within(canvasElement);
 
     await userEvent.click(
-      await canvas.findByTestId('tab-general', undefined, { timeout: 3000 }),
+      await canvas.findByRole('link', { name: 'Overview' }, { timeout: 3000 }),
     );
 
     const redirectUrl = await clickAndCaptureOAuthRedirect(
@@ -341,7 +339,7 @@ export const ReconnectReturnsToTheAppPage: Story = {
     const body = within(canvasElement.ownerDocument.body);
 
     await userEvent.click(
-      await canvas.findByTestId('tab-general', undefined, { timeout: 3000 }),
+      await canvas.findByRole('link', { name: 'Overview' }, { timeout: 3000 }),
     );
     await canvas.findByText('tim@apple.dev');
     await userEvent.click(
@@ -384,7 +382,7 @@ export const ImportingAccountShowsLiveProgress: Story = {
     const canvas = within(canvasElement);
 
     await userEvent.click(
-      await canvas.findByTestId('tab-general', undefined, { timeout: 3000 }),
+      await canvas.findByRole('link', { name: 'Overview' }, { timeout: 3000 }),
     );
 
     expect(await canvas.findByText('Importing 42%')).toBeVisible();

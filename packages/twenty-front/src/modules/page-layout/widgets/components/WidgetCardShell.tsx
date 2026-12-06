@@ -11,7 +11,7 @@ import { getWidgetCardContentPadding } from '@/page-layout/widgets/utils/getWidg
 import { isViewportFillingWidget } from '@/page-layout/widgets/utils/isViewportFillingWidget';
 import { WidgetCard } from '@/page-layout/widgets/widget-card/components/WidgetCard';
 import { WidgetCardContent } from '@/page-layout/widgets/widget-card/components/WidgetCardContent';
-import { WidgetCardHeader } from '@/page-layout/widgets/widget-card/components/WidgetCardHeader';
+import { PageLayoutWidgetCardHeader } from '@/page-layout/widgets/widget-card/components/PageLayoutWidgetCardHeader';
 import { styled } from '@linaria/react';
 import { type MouseEvent } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -37,6 +37,7 @@ type WidgetCardShellProps = {
   isDragging: boolean;
   isResizing: boolean;
   showHeader: boolean;
+  hasSectionedContent?: boolean;
   hasAccess: boolean;
   restriction: WidgetAccessDenialInfo;
   onClick?: () => void;
@@ -53,6 +54,7 @@ export const WidgetCardShell = ({
   isDragging,
   isResizing,
   showHeader,
+  hasSectionedContent = false,
   hasAccess,
   restriction,
   onClick,
@@ -71,6 +73,7 @@ export const WidgetCardShell = ({
     widget.type === WidgetType.IFRAME &&
     !isViewportFillingWidget(widget);
   const contentPadding = getWidgetCardContentPadding({
+    hasSectionedContent,
     isEditable,
     pageLayoutType: currentPageLayout.type,
     presentation,
@@ -98,7 +101,7 @@ export const WidgetCardShell = ({
         className="widget"
       >
         {showHeader && (
-          <WidgetCardHeader
+          <PageLayoutWidgetCardHeader
             className="widget-card-header"
             widgetId={widget.id}
             variant={variant}
@@ -106,6 +109,7 @@ export const WidgetCardShell = ({
             hasAccess={hasAccess}
             isResizing={isResizing}
             title={widget.title}
+            isTitleQuiet={hasSectionedContent}
             onRemove={onRemove}
             forbiddenDisplay={
               !hasAccess && (

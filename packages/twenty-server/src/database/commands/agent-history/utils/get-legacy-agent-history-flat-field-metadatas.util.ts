@@ -118,6 +118,15 @@ export const getLegacyAgentHistoryFlatFieldMetadatas = ({
       viewSortUniversalIdentifiers: [],
       searchFieldMetadataIds: [],
       searchFieldMetadataUniversalIdentifiers: [],
+      fieldMetadataOptionIds: [],
+      rowLevelPermissionPredicateIds: [],
+      relationRowLevelPermissionPredicateIds: [],
+      workspaceMemberRowLevelPermissionPredicateIds: [],
+      fieldMetadataOptionUniversalIdentifiers: [],
+      rowLevelPermissionPredicateUniversalIdentifiers: [],
+      relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+      workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
       universalSettings: null,
+      formula: null,
     };
   });

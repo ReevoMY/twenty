@@ -1,12 +1,27 @@
+import { ToastOnQueryErrorEffect } from '@/apollo/components/ToastOnQueryErrorEffect';
+import { useApplicationsWithPreferences } from '@/settings/app-preferences/hooks/useApplicationsWithPreferences';
 import { formatQueueJobProgressLabel } from '@/queue-job/utils/formatQueueJobProgressLabel';
+import { isOAuthOnlyApplication } from '@/settings/applications/utils/isOAuthOnlyApplication';
+import { SettingsApplicationConnectedMembersSection } from '@/settings/applications/components/SettingsApplicationConnectedMembersSection';
+import {
+  type SettingsApplicationConfigurationLink,
+  SettingsApplicationConfigurationSection,
+} from '@/settings/applications/components/SettingsApplicationConfigurationSection';
+import { SettingsApplicationContentSummarySection } from '@/settings/applications/components/SettingsApplicationContentSummarySection';
+import { useInstalledApplicationContent } from '@/settings/applications/hooks/useInstalledApplicationContent';
 import { SettingsApplicationOverviewCard } from '@/settings/applications/components/SettingsApplicationOverviewCard';
 import { SettingsApplicationUninstallButton } from '@/settings/applications/components/SettingsApplicationUninstallButton';
+import { SettingsApplicationIframeMediaPermissionsSection } from '@/settings/applications/components/SettingsApplicationIframeMediaPermissionsSection';
 import { useHasPermissionFlag } from '@/settings/roles/hooks/useHasPermissionFlag';
-import { t } from '@lingui/core/macro';
 import { isNonEmptyString } from '@sniptt/guards';
 import { SettingsPath } from 'twenty-shared/types';
-import { isNonEmptyArray } from 'twenty-shared/utils';
-import { IconArrowUp, IconInfoCircle, IconShoppingBag } from 'twenty-ui/icon';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
+import {
+  IconArrowUp,
+  IconInfoCircle,
+  IconShoppingBag,
+  IconUser,
+} from 'twenty-ui/icon';
 import { Button } from 'twenty-ui/primitives/input';
 import { Section } from 'twenty-ui/components/layout';
 import {
@@ -19,6 +34,8 @@ import { SettingsApplicationConnectionsSection } from '~/pages/settings/applicat
 import { SettingsApplicationFunctionDomainSection } from '~/pages/settings/applications/tabs/SettingsApplicationFunctionDomainSection';
 import { applicationHasHttpTriggeredFunctions } from '~/pages/settings/applications/utils/applicationHasHttpTriggeredFunctions';
 import { isUpgradableApplicationSourceType } from '@/settings/applications/utils/isUpgradableApplicationSourceType';
+import { useLingui } from '@lingui/react/macro';
+import { type ReactNode } from 'react';
 
 type SettingsApplicationDetailGeneralTabProps = {
   application: Pick<
@@ -27,17 +44,23 @@ type SettingsApplicationDetailGeneralTabProps = {
     | 'logoUrl'
     | 'autoUpgrade'
     | 'canBeUninstalled'
+    | 'functionsBaseUrl'
+    | 'primaryPublicDomainId'
     | 'isUninstallBlockedByOtherWorkspaceInstallations'
     | 'applicationRegistration'
     | 'logicFunctions'
+    | 'requestedIframeMediaPermissions'
+    | 'grantedIframeMediaPermissions'
   >;
   displayName: string;
   description?: string;
   coverImageUrl?: string;
+  healthCheckBanner?: ReactNode;
   marketplaceUniversalIdentifier?: string;
   isMarketplaceApplication: boolean;
   hasUpdate: boolean;
   latestAvailableVersion?: string;
+  configurationLinks: SettingsApplicationConfigurationLink[];
   onUpgrade: () => void;
   isUpgrading: boolean;
   upgradeProgress?: number;
@@ -51,10 +74,12 @@ export const SettingsApplicationDetailGeneralTab = ({
   displayName,
   description,
   coverImageUrl,
+  healthCheckBanner,
   marketplaceUniversalIdentifier,
   isMarketplaceApplication,
   hasUpdate,
   latestAvailableVersion,
+  configurationLinks,
   onUpgrade,
   isUpgrading,
   upgradeProgress,
@@ -62,11 +87,31 @@ export const SettingsApplicationDetailGeneralTab = ({
   isUninstalling,
   uninstallProgress,
 }: SettingsApplicationDetailGeneralTabProps) => {
+  const { t } = useLingui();
   const navigateSettings = useNavigateSettings();
 
   const canManageApplications = useHasPermissionFlag(
     PermissionFlagType.APPLICATIONS,
   );
+
+  const canAccessApplicationPreferences = useHasPermissionFlag(
+    PermissionFlagType.CONNECTED_ACCOUNTS,
+  );
+
+  const { applicationsWithPreferences } = useApplicationsWithPreferences({
+    shouldSkip: !canAccessApplicationPreferences,
+  });
+
+  const hasApplicationPreferences =
+    canAccessApplicationPreferences &&
+    applicationsWithPreferences.some(
+      (applicationWithPreferences) =>
+        applicationWithPreferences.application.id === application.id,
+    );
+
+  const { content, error: contentError } = useInstalledApplicationContent({
+    applicationId: application.id,
+  });
 
   const isUpgradable = isUpgradableApplicationSourceType(
     application.applicationRegistration?.sourceType,
@@ -99,6 +144,23 @@ export const SettingsApplicationDetailGeneralTab = ({
             {isMarketplaceApplication
               ? t`View in marketplace`
               : t`See app page`}
+          </Button>,
+        ]
+      : []),
+    ...(hasApplicationPreferences
+      ? [
+          <Button
+            key="preferences"
+            startIcon={<IconUser />}
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              navigateSettings(SettingsPath.AppPreferencesApp, {
+                applicationId: application.id,
+              })
+            }
+          >
+            {t`Open app preferences`}
           </Button>,
         ]
       : []),
@@ -148,14 +210,45 @@ export const SettingsApplicationDetailGeneralTab = ({
           actions={isNonEmptyArray(actions) ? actions : undefined}
         />
       </Section.Root>
+      {healthCheckBanner}
+      {isNonEmptyArray(configurationLinks) && (
+        <SettingsApplicationConfigurationSection
+          applicationName={displayName}
+          links={configurationLinks}
+        />
+      )}
+      <ToastOnQueryErrorEffect error={contentError} />
+      {isDefined(content) && (
+        <SettingsApplicationContentSummarySection
+          applicationName={displayName}
+          content={content}
+          location={{ kind: 'installed', applicationId: application.id }}
+        />
+      )}
       {isUpgradable && (
         <SettingsApplicationAutoUpdateSection
           applicationId={application.id}
           autoUpgrade={application.autoUpgrade}
         />
       )}
+      {canManageApplications && (
+        <SettingsApplicationIframeMediaPermissionsSection
+          key={application.id}
+          applicationId={application.id}
+          applicationName={displayName}
+          requestedPermissions={application.requestedIframeMediaPermissions}
+          grantedPermissions={application.grantedIframeMediaPermissions}
+        />
+      )}
       {applicationHasHttpTriggeredFunctions(application) && (
         <SettingsApplicationFunctionDomainSection
+          applicationId={application.id}
+          applicationFunctionsBaseUrl={application.functionsBaseUrl}
+          primaryPublicDomainId={application.primaryPublicDomainId}
+        />
+      )}
+      {canManageApplications && isOAuthOnlyApplication(application) && (
+        <SettingsApplicationConnectedMembersSection
           applicationId={application.id}
         />
       )}

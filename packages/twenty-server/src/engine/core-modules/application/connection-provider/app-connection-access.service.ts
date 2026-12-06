@@ -8,38 +8,46 @@ import {
   PermissionsExceptionCode,
   PermissionsExceptionMessage,
 } from 'src/engine/permissions/permissions.exception';
-import { PermissionsService } from 'src/engine/permissions/permissions.service';
+import { SettingPermissionsService } from 'src/engine/permissions/setting-permissions.service';
 
 @Injectable()
 export class AppConnectionAccessService {
-  constructor(private readonly permissionsService: PermissionsService) {}
+  constructor(
+    private readonly settingPermissionsService: SettingPermissionsService,
+  ) {}
+
+  async canCallerManageConnection({
+    isWorkspaceShared,
+    workspaceId,
+    userWorkspaceId,
+  }: {
+    isWorkspaceShared: boolean;
+    workspaceId: string;
+    userWorkspaceId: string;
+  }): Promise<boolean> {
+    return this.settingPermissionsService.userWorkspaceHasPermissionFlag({
+      workspaceId,
+      userWorkspaceId,
+      permissionFlag: isWorkspaceShared
+        ? PermissionFlagType.APPLICATIONS
+        : PermissionFlagType.CONNECTED_ACCOUNTS,
+    });
+  }
 
   async validateCallerCanManageConnection({
     isWorkspaceShared,
     workspaceId,
     userWorkspaceId,
-    apiKeyId,
-    applicationId,
-    agentId,
   }: {
     isWorkspaceShared: boolean;
     workspaceId: string;
-    userWorkspaceId?: string;
-    apiKeyId?: string;
-    applicationId?: string;
-    agentId?: string;
+    userWorkspaceId: string;
   }): Promise<void> {
-    const hasPermission =
-      await this.permissionsService.userHasWorkspaceSettingPermission({
-        userWorkspaceId,
-        workspaceId,
-        setting: isWorkspaceShared
-          ? PermissionFlagType.APPLICATIONS
-          : PermissionFlagType.CONNECTED_ACCOUNTS,
-        apiKeyId,
-        applicationId,
-        agentId,
-      });
+    const hasPermission = await this.canCallerManageConnection({
+      isWorkspaceShared,
+      workspaceId,
+      userWorkspaceId,
+    });
 
     if (hasPermission) {
       return;

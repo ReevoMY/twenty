@@ -27,8 +27,9 @@ export const STANDARD_FLAT_OBJECT_METADATA_BUILDERS_BY_OBJECT_NAME = {
       context: {
         universalIdentifier:
           STANDARD_OBJECTS.agentChatThread.universalIdentifier,
-        nameSingular: 'agentChatThread',
-        namePlural: 'agentChatThreads',
+        nameSingular: 'inboxThread',
+        openRecordIn: ObjectOpenRecordIn.SPLIT_VIEW,
+        namePlural: 'inboxThreads',
         labelSingular: i18nLabel(
           msg({
             message: 'Chat',
@@ -68,8 +69,8 @@ export const STANDARD_FLAT_OBJECT_METADATA_BUILDERS_BY_OBJECT_NAME = {
       context: {
         universalIdentifier:
           STANDARD_OBJECTS.agentChatThreadTarget.universalIdentifier,
-        nameSingular: 'agentChatThreadTarget',
-        namePlural: 'agentChatThreadTargets',
+        nameSingular: 'inboxThreadTarget',
+        namePlural: 'inboxThreadTargets',
         labelSingular: i18nLabel(
           msg({
             message: 'Agent chat thread target',
@@ -146,8 +147,8 @@ export const STANDARD_FLAT_OBJECT_METADATA_BUILDERS_BY_OBJECT_NAME = {
       objectName: 'agentMessage',
       context: {
         universalIdentifier: STANDARD_OBJECTS.agentMessage.universalIdentifier,
-        nameSingular: 'agentMessage',
-        namePlural: 'agentMessages',
+        nameSingular: 'inboxMessage',
+        namePlural: 'inboxMessages',
         labelSingular: i18nLabel(
           msg({
             message: 'Agent message',
@@ -189,8 +190,8 @@ export const STANDARD_FLAT_OBJECT_METADATA_BUILDERS_BY_OBJECT_NAME = {
       context: {
         universalIdentifier:
           STANDARD_OBJECTS.agentMessagePart.universalIdentifier,
-        nameSingular: 'agentMessagePart',
-        namePlural: 'agentMessageParts',
+        nameSingular: 'inboxMessagePart',
+        namePlural: 'inboxMessageParts',
         labelSingular: i18nLabel(
           msg({
             message: 'Agent message part',
@@ -232,8 +233,8 @@ export const STANDARD_FLAT_OBJECT_METADATA_BUILDERS_BY_OBJECT_NAME = {
       context: {
         universalIdentifier:
           STANDARD_OBJECTS.agentMessageReaction.universalIdentifier,
-        nameSingular: 'agentMessageReaction',
-        namePlural: 'agentMessageReactions',
+        nameSingular: 'inboxMessageReaction',
+        namePlural: 'inboxMessageReactions',
         labelSingular: i18nLabel(
           msg({
             message: 'Chat message reaction',
@@ -277,8 +278,8 @@ export const STANDARD_FLAT_OBJECT_METADATA_BUILDERS_BY_OBJECT_NAME = {
       context: {
         universalIdentifier:
           STANDARD_OBJECTS.agentChatThreadParticipant.universalIdentifier,
-        nameSingular: 'agentChatThreadParticipant',
-        namePlural: 'agentChatThreadParticipants',
+        nameSingular: 'inboxThreadParticipant',
+        namePlural: 'inboxThreadParticipants',
         labelSingular: i18nLabel(
           msg({
             message: 'Chat thread participant',
@@ -1602,88 +1603,6 @@ export const STANDARD_FLAT_OBJECT_METADATA_BUILDERS_BY_OBJECT_NAME = {
       twentyStandardApplicationId,
       now,
     }),
-  workflow: ({
-    now,
-    workspaceId,
-    standardObjectMetadataRelatedEntityIds,
-    twentyStandardApplicationId,
-    dependencyFlatEntityMaps,
-  }: Omit<CreateStandardObjectArgs<'workflow'>, 'context' | 'objectName'>) =>
-    createStandardObjectFlatMetadata({
-      objectName: 'workflow',
-      dependencyFlatEntityMaps,
-      context: {
-        universalIdentifier: STANDARD_OBJECTS.workflow.universalIdentifier,
-        nameSingular: 'workflow',
-        openRecordIn: ObjectOpenRecordIn.RECORD_PAGE,
-        namePlural: 'workflows',
-        labelSingular: i18nLabel(
-          msg({ message: `Workflow`, context: 'objectMetadata.labelSingular' }),
-        ),
-        labelPlural: i18nLabel(
-          msg({ message: `Workflows`, context: 'objectMetadata.labelPlural' }),
-        ),
-        description: i18nLabel(
-          msg({ message: `A workflow`, context: 'objectMetadata.description' }),
-        ),
-        icon: 'IconSettingsAutomation',
-        isSearchable: true,
-        shortcut: 'W',
-        labelIdentifierFieldMetadataName: 'name',
-      },
-      workspaceId,
-      standardObjectMetadataRelatedEntityIds,
-      twentyStandardApplicationId,
-      now,
-    }),
-  workflowAutomatedTrigger: ({
-    now,
-    workspaceId,
-    standardObjectMetadataRelatedEntityIds,
-    twentyStandardApplicationId,
-    dependencyFlatEntityMaps,
-  }: Omit<
-    CreateStandardObjectArgs<'workflowAutomatedTrigger'>,
-    'context' | 'objectName'
-  >) =>
-    createStandardObjectFlatMetadata({
-      objectName: 'workflowAutomatedTrigger',
-      dependencyFlatEntityMaps,
-      context: {
-        universalIdentifier:
-          STANDARD_OBJECTS.workflowAutomatedTrigger.universalIdentifier,
-        nameSingular: 'workflowAutomatedTrigger',
-        namePlural: 'workflowAutomatedTriggers',
-        labelSingular: i18nLabel(
-          msg({
-            message: `Workflow Automated Trigger`,
-            context: 'objectMetadata.labelSingular',
-          }),
-        ),
-        labelPlural: i18nLabel(
-          msg({
-            message: `Workflow Automated Triggers`,
-            context: 'objectMetadata.labelPlural',
-          }),
-        ),
-        description: i18nLabel(
-          msg({
-            message: `A workflow automated trigger`,
-            context: 'objectMetadata.description',
-          }),
-        ),
-        icon: 'IconSettingsAutomation',
-        isSystem: true,
-        isUICreatable: false,
-        disabledObjectPermissionActions:
-          PLATFORM_WRITTEN_DISABLED_OBJECT_PERMISSION_ACTIONS,
-        labelIdentifierFieldMetadataName: 'id',
-      },
-      workspaceId,
-      standardObjectMetadataRelatedEntityIds,
-      twentyStandardApplicationId,
-      now,
-    }),
   workflowRun: ({
     now,
     workspaceId,
@@ -1719,53 +1638,6 @@ export const STANDARD_FLAT_OBJECT_METADATA_BUILDERS_BY_OBJECT_NAME = {
         icon: 'IconHistoryToggle',
         isSystem: true,
         isAuditLogged: false,
-        isUICreatable: false,
-        labelIdentifierFieldMetadataName: 'name',
-      },
-      workspaceId,
-      standardObjectMetadataRelatedEntityIds,
-      twentyStandardApplicationId,
-      now,
-    }),
-  workflowVersion: ({
-    now,
-    workspaceId,
-    standardObjectMetadataRelatedEntityIds,
-    twentyStandardApplicationId,
-    dependencyFlatEntityMaps,
-  }: Omit<
-    CreateStandardObjectArgs<'workflowVersion'>,
-    'context' | 'objectName'
-  >) =>
-    createStandardObjectFlatMetadata({
-      objectName: 'workflowVersion',
-      dependencyFlatEntityMaps,
-      context: {
-        universalIdentifier:
-          STANDARD_OBJECTS.workflowVersion.universalIdentifier,
-        nameSingular: 'workflowVersion',
-        openRecordIn: ObjectOpenRecordIn.RECORD_PAGE,
-        namePlural: 'workflowVersions',
-        labelSingular: i18nLabel(
-          msg({
-            message: `Workflow Version`,
-            context: 'objectMetadata.labelSingular',
-          }),
-        ),
-        labelPlural: i18nLabel(
-          msg({
-            message: `Workflow Versions`,
-            context: 'objectMetadata.labelPlural',
-          }),
-        ),
-        description: i18nLabel(
-          msg({
-            message: `A workflow version`,
-            context: 'objectMetadata.description',
-          }),
-        ),
-        icon: 'IconVersions',
-        isSystem: true,
         isUICreatable: false,
         labelIdentifierFieldMetadataName: 'name',
       },

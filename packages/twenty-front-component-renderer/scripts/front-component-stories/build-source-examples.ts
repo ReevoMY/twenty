@@ -48,32 +48,6 @@ const sdkFrontComponentIndex = path.resolve(
   '../../../twenty-sdk/dist/front-component/index.mjs',
 );
 
-const twentySharedIndividualDir = path.resolve(
-  dirname,
-  '../../../twenty-shared/dist/individual',
-);
-
-const TWENTY_SHARED_SUBMODULES = [
-  'ai',
-  'application',
-  'constants',
-  'database-events',
-  'metadata',
-  'testing',
-  'translations',
-  'types',
-  'utils',
-  'workflow',
-  'workspace',
-];
-
-const twentySharedAliases = Object.fromEntries(
-  TWENTY_SHARED_SUBMODULES.map((submodule) => [
-    `twenty-shared/${submodule}`,
-    path.join(twentySharedIndividualDir, submodule, 'index.js'),
-  ]),
-);
-
 const twentyUiSubmodules = Object.keys(twentyUiPackageJson.exports)
   .filter((subpath) => subpath !== '.' && !subpath.endsWith('.css'))
   .map((subpath) => subpath.slice(2));
@@ -95,7 +69,6 @@ const storyAlias = {
   'twenty-sdk/define': sdkDefineIndex,
   'twenty-sdk/front-component': sdkFrontComponentIndex,
   ...twentyUiAliases,
-  ...twentySharedAliases,
 };
 
 const ENTRY_POINT_PATTERN = /\.front-component\.tsx$/;
@@ -205,6 +178,20 @@ const buildInBatches = async (
   }
 };
 
+const externalPreviewMetadataClientPlugin: esbuild.Plugin = {
+  name: 'external-preview-metadata-client',
+  setup(build) {
+    build.onResolve({ filter: /^twenty-client-sdk\/metadata$/ }, (args) => {
+      if (
+        args.importer ===
+        path.join(storiesDir, 'showcase/metadata-preview.front-component.tsx')
+      ) {
+        return { path: args.path, external: true };
+      }
+    });
+  },
+};
+
 const buildSourceExamples = async (): Promise<void> => {
   const entryPoints = resolveEntryPoints();
   const tsconfigPath = path.join(dirname, '../../tsconfig.json');
@@ -228,7 +215,10 @@ const buildSourceExamples = async (): Promise<void> => {
   await buildInBatches(entryPoints, {
     ...commonOptions,
     outdir: exampleSourcesBuiltDir,
-    plugins: getFrontComponentBuildPlugins(),
+    plugins: [
+      externalPreviewMetadataClientPlugin,
+      ...getFrontComponentBuildPlugins(),
+    ],
   });
 
   console.log(
@@ -240,7 +230,10 @@ const buildSourceExamples = async (): Promise<void> => {
   await buildInBatches(entryPoints, {
     ...commonOptions,
     outdir: exampleSourcesBuiltPreactDir,
-    plugins: getFrontComponentBuildPlugins({ usePreact: true }),
+    plugins: [
+      externalPreviewMetadataClientPlugin,
+      ...getFrontComponentBuildPlugins({ usePreact: true }),
+    ],
   });
 
   console.log(

@@ -1,17 +1,19 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import { isDefined } from 'twenty-shared/utils';
+import { Any } from 'typeorm';
 
 import { PostgresAdvisoryLockService } from 'src/database/typeorm/postgres-advisory-lock.service';
+import { AgentChatChannelEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel.entity';
 import { AgentChatChannelMetadataService } from 'src/engine/metadata-modules/agent-chat-channel/services/agent-chat-channel-metadata.service';
 import { type FlatAgentChatChannelWithRoleIds } from 'src/engine/metadata-modules/agent-chat-channel/types/flat-agent-chat-channel-with-role-ids.type';
 import { type AgentChatChannelRoleDTO } from 'src/engine/metadata-modules/ai/ai-chat/dtos/agent-chat-channel-role.dto';
 import { AgentChatChannelAccessService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-channel-access.service';
 import { AgentChatChannelGrantService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-channel-grant.service';
 import { AgentChatSharingService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-sharing.service';
-import { assertAgentChatChannelExists } from 'src/engine/metadata-modules/ai/ai-chat/utils/assert-agent-chat-channel-exists.util';
+import { type AgentInboxCallerAuthContext } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-inbox-caller-auth-context.type';
 import { buildAgentChatChannelDeletionLockKey } from 'src/engine/metadata-modules/ai/ai-chat/utils/build-agent-chat-channel-deletion-lock-key.util';
-import { isAgentChatChannelOpenToRole } from 'src/engine/metadata-modules/ai/ai-chat/utils/is-agent-chat-channel-open-to-role.util';
+import { isAgentChatChannelOpenToRoles } from 'src/engine/metadata-modules/ai/ai-chat/utils/is-agent-chat-channel-open-to-roles.util';
 import { lockAgentChatChannelForThreadWriteOrThrow } from 'src/engine/metadata-modules/ai/ai-chat/utils/lock-agent-chat-channel-for-thread-write-or-throw.util';
 import { throwAgentChatChannelBusy } from 'src/engine/metadata-modules/ai/ai-chat/utils/throw-agent-chat-channel-busy.util';
 import { throwAgentChatChannelsUnavailable } from 'src/engine/metadata-modules/ai/ai-chat/utils/throw-agent-chat-channels-unavailable.util';
@@ -23,7 +25,12 @@ import {
   AiException,
   AiExceptionCode,
 } from 'src/engine/metadata-modules/ai/ai.exception';
-import { belongsToTwentyStandardApp } from 'src/engine/metadata-modules/utils/belongs-to-twenty-standard-app.util';
+import { STANDARD_AGENT_CHAT_CHANNEL } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-agent-chat-channel.constant';
+import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
+import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
+import { WorkspaceSelectQueryBuilder } from 'src/engine/twenty-orm/query-builder/workspace-select-query-builder';
+import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
 
 type ChannelChanges = {
@@ -36,6 +43,8 @@ type ChannelChanges = {
 
 @Injectable()
 export class AgentChatChannelService {
+  private readonly logger = new Logger(AgentChatChannelService.name);
+
   constructor(
     @InjectAgentHistoryRepository('agentChatThread')
     private readonly threadRepository: AgentHistoryRepository<AgentChatThreadWorkspaceEntity>,
@@ -46,29 +55,27 @@ export class AgentChatChannelService {
     private readonly threadRecordEventService: AgentChatThreadRecordEventService,
     private readonly workspaceCacheService: WorkspaceCacheService,
     private readonly postgresAdvisoryLockService: PostgresAdvisoryLockService,
+    private readonly workspaceOrmManager: WorkspaceOrmManager,
+    @InjectWorkspaceScopedRepository(AgentChatChannelEntity)
+    private readonly channelRepository: WorkspaceScopedRepository<AgentChatChannelEntity>,
   ) {}
 
   async findChannels({
-    workspaceId,
-    workspaceMemberId,
+    authContext,
     canManageChannels,
   }: {
-    workspaceId: string;
-    workspaceMemberId: string;
+    authContext: AgentInboxCallerAuthContext;
     canManageChannels: boolean;
   }): Promise<(FlatAgentChatChannelWithRoleIds & { isAccessible: boolean })[]> {
-    const [channels, role] = await Promise.all([
-      this.channelMetadataService.findChannels(workspaceId),
-      this.channelAccessService.findMemberRole({
-        workspaceId,
-        workspaceMemberId,
-      }),
+    const [channels, roles] = await Promise.all([
+      this.channelMetadataService.findChannels(authContext.workspace.id),
+      this.channelAccessService.findCallerRoles(authContext),
     ]);
 
     return channels
       .map((channel) => ({
         ...channel,
-        isAccessible: isAgentChatChannelOpenToRole({ channel, role }),
+        isAccessible: isAgentChatChannelOpenToRoles({ channel, roles }),
       }))
       .filter(({ isAccessible }) => canManageChannels || isAccessible);
   }
@@ -149,13 +156,10 @@ export class AgentChatChannelService {
       channelId,
     });
 
-    // The standard sync would bring a standard channel back, so its chats stay
-    if (belongsToTwentyStandardApp(channel)) {
-      throw new AiException(
-        'A standard channel cannot be deleted',
-        AiExceptionCode.CHAT_CHANNEL_IS_STANDARD,
-      );
-    }
+    await this.channelMetadataService.assertChannelCanBeDeletedOrThrow({
+      workspaceId,
+      channel,
+    });
 
     if (destinationChannelId === channelId) {
       throw new AiException(
@@ -198,6 +202,57 @@ export class AgentChatChannelService {
     }
   }
 
+  // A sync or uninstall deletes an application's channels with no destination to ask for
+  async moveThreadsOfDeletedChannelsToGeneral({
+    workspaceId,
+    channelIds,
+  }: {
+    workspaceId: string;
+    channelIds: string[];
+  }): Promise<void> {
+    const { flatAgentChatChannelMaps } =
+      await this.workspaceCacheService.getOrRecompute(workspaceId, [
+        'flatAgentChatChannelMaps',
+      ]);
+    const generalChannel =
+      flatAgentChatChannelMaps.byUniversalIdentifier[
+        STANDARD_AGENT_CHAT_CHANNEL.general.universalIdentifier
+      ];
+
+    // Only rolling back the channels upgrade removes General, and a retry would not bring it back
+    if (!isDefined(generalChannel)) {
+      this.logger.warn(
+        `No General channel in workspace ${workspaceId}, so threads of deleted channels stay where they are`,
+      );
+
+      return;
+    }
+
+    // The sync deleted the channels without their locks, so taking each one waits out sends that filed a thread meanwhile
+    for (const channelId of channelIds) {
+      const lockResult = await this.postgresAdvisoryLockService.tryWithLock(
+        buildAgentChatChannelDeletionLockKey({ workspaceId, channelId }),
+        () =>
+          this.moveThreads({
+            workspaceId,
+            sourceChannelIds: [channelId],
+            destinationChannelId: generalChannel.id,
+          }),
+      );
+
+      if (!lockResult.acquired) {
+        return throwAgentChatChannelBusy();
+      }
+
+      if (lockResult.value.length > 0) {
+        await this.threadRecordEventService.emitThreadsUpdated({
+          workspaceId,
+          threads: lockResult.value,
+        });
+      }
+    }
+  }
+
   // Channel managers may lack roles settings access, hence this list
   async findAssignableRoles(
     workspaceId: string,
@@ -234,66 +289,108 @@ export class AgentChatChannelService {
       after: AgentChatThreadWorkspaceEntity;
     }[]
   > {
-    return this.threadRepository.query(
+    const [doesSourceChannelExist, doesSourceChannelHaveThreads] =
+      await Promise.all([
+        this.channelRepository.existsBy(workspaceId, { id: channelId }),
+        this.threadRepository.existsBy(workspaceId, { channelId }),
+      ]);
+
+    if (!doesSourceChannelExist) {
+      throw new AiException(
+        'Chat channel not found',
+        AiExceptionCode.CHAT_CHANNEL_NOT_FOUND,
+      );
+    }
+
+    if (!doesSourceChannelHaveThreads) {
+      return [];
+    }
+
+    if (!isDefined(destinationChannelId)) {
+      throw new AiException(
+        'The channel still has chats',
+        AiExceptionCode.CHAT_CHANNEL_NOT_EMPTY,
+      );
+    }
+
+    return this.moveThreads({
       workspaceId,
-      async ({ manager, table }) => {
-        await assertAgentChatChannelExists({ manager, workspaceId, channelId });
+      sourceChannelIds: [channelId],
+      destinationChannelId,
+    });
+  }
 
-        const threadsBefore = await manager.query<
-          AgentChatThreadWorkspaceEntity[]
-        >(
-          `SELECT * FROM ${table('agentChatThread')}
-           WHERE "channelId" = $1 FOR NO KEY UPDATE`,
-          [channelId],
-        );
+  private async moveThreads({
+    workspaceId,
+    sourceChannelIds,
+    destinationChannelId,
+  }: {
+    workspaceId: string;
+    sourceChannelIds: string[];
+    destinationChannelId: string;
+  }): Promise<
+    {
+      before: AgentChatThreadWorkspaceEntity;
+      after: AgentChatThreadWorkspaceEntity;
+    }[]
+  > {
+    const { threadsBefore, threadsAfter } =
+      await this.workspaceOrmManager.executeTransactionInWorkspaceContext(
+        async (transactionScope) => {
+          await lockAgentChatChannelForThreadWriteOrThrow({
+            transactionScope,
+            channelRepository: this.channelRepository,
+            workspaceId,
+            channelId: destinationChannelId,
+          });
 
-        if (threadsBefore.length === 0) {
-          return [];
-        }
+          const threadRepository =
+            transactionScope.getRepositoryWithoutPermissionChecks<AgentChatThreadWorkspaceEntity>(
+              'inboxThread',
+              { shouldSkipEventEmission: true },
+            );
+          const threadsBefore = await threadRepository.find({
+            where: { channelId: Any(sourceChannelIds) },
+            withDeleted: true,
+          });
+          const movedThreadIds = threadsBefore.map(({ id }) => id);
 
-        if (!isDefined(destinationChannelId)) {
-          throw new AiException(
-            'The channel still has chats',
-            AiExceptionCode.CHAT_CHANNEL_NOT_EMPTY,
-          );
-        }
+          await WorkspaceSelectQueryBuilder.toMutationQueryBuilder(
+            threadRepository
+              .createQueryBuilder()
+              .where({ channelId: Any(sourceChannelIds) })
+              .withDeleted(),
+            'update',
+          )
+            .set({ channelId: destinationChannelId })
+            .returning(['id'])
+            .execute();
 
-        await lockAgentChatChannelForThreadWriteOrThrow({
-          manager,
-          workspaceId,
-          channelId: destinationChannelId,
-        });
+          const threadsAfter = await threadRepository.find({
+            where: { id: Any(movedThreadIds) },
+            withDeleted: true,
+          });
 
-        const threadsAfter = await manager.query<
-          AgentChatThreadWorkspaceEntity[]
-        >(
-          `WITH moved_thread AS (
-             UPDATE ${table('agentChatThread')}
-             SET "channelId" = $2, "updatedAt" = now()
-             WHERE id = ANY($1::uuid[])
-             RETURNING *
-           )
-           SELECT * FROM moved_thread`,
-          [threadsBefore.map(({ id }) => id), destinationChannelId],
-        );
+          await this.channelGrantService.rewriteThreadGrantsInTransaction({
+            transactionScope,
+            workspaceId,
+            threadIds: movedThreadIds,
+            affectedChannelIds: [...sourceChannelIds, destinationChannelId],
+          });
 
-        await this.channelGrantService.rewriteThreadGrantsInTransaction({
-          manager,
-          workspaceId,
-          threadIds: threadsAfter.map(({ id }) => id),
-          affectedChannelIds: [channelId, destinationChannelId],
-        });
-
-        const threadBeforeById = new Map(
-          threadsBefore.map((thread) => [thread.id, thread]),
-        );
-
-        return threadsAfter.flatMap((after) => {
-          const before = threadBeforeById.get(after.id);
-
-          return isDefined(before) ? [{ before, after }] : [];
-        });
-      },
+          return { threadsBefore, threadsAfter };
+        },
+        buildSystemAuthContext(workspaceId),
+        { lite: true },
+      );
+    const threadAfterById = new Map(
+      threadsAfter.map((threadAfter) => [threadAfter.id, threadAfter]),
     );
+
+    return threadsBefore.flatMap((before) => {
+      const after = threadAfterById.get(before.id);
+
+      return isDefined(after) ? [{ before, after }] : [];
+    });
   }
 }

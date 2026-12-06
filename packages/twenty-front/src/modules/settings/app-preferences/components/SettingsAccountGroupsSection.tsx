@@ -1,15 +1,20 @@
 import { SettingsAccountGroupTableRow } from '@/settings/app-preferences/components/SettingsAccountGroupTableRow';
 import { SettingsAccountGroupsEmptyState } from '@/settings/app-preferences/components/SettingsAccountGroupsEmptyState';
+import { SETTINGS_APP_PREFERENCES_PAGE } from '@/settings/app-preferences/constants/SettingsAppPreferencesPage';
+import { SETTINGS_APP_PREFERENCES_SECTION_IDS } from '@/settings/app-preferences/constants/SettingsAppPreferencesSectionIds';
+import { SETTINGS_APP_PREFERENCES_TAB_IDS } from '@/settings/app-preferences/constants/SettingsAppPreferencesTabIds';
 import { useAddBuiltInAccount } from '@/settings/app-preferences/hooks/useAddBuiltInAccount';
+import { useApplicationsWithPreferences } from '@/settings/app-preferences/hooks/useApplicationsWithPreferences';
 import { useMyAccountGroups } from '@/settings/app-preferences/hooks/useMyAccountGroups';
 import { type BuiltInAccountApp } from '@/settings/app-preferences/types/BuiltInAccountApp';
+import { getAccountGroupApplicationsWithSettings } from '@/settings/app-preferences/utils/getAccountGroupApplicationsWithSettings';
 import { getBuiltInAccountAppsUsingAccount } from '@/settings/app-preferences/utils/getBuiltInAccountAppsUsingAccount';
 import { SettingsApplicationTableHeaderRow } from '@/settings/applications/components/SettingsApplicationTableHeaderRow';
 import { SettingsSectionSkeletonLoader } from '@/settings/components/SettingsSectionSkeletonLoader';
 import { Table } from '@/ui/layout/table/components/Table';
 import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 import { Section } from 'twenty-ui/components/layout';
 import { IconPlus } from 'twenty-ui/icon';
 import { Button } from 'twenty-ui/primitives/input';
@@ -31,12 +36,17 @@ type SettingsAccountGroupsSectionProps = {
   builtInAccountApp?: BuiltInAccountApp;
 };
 
+const ACCOUNTS_SECTION =
+  SETTINGS_APP_PREFERENCES_PAGE.tabs[SETTINGS_APP_PREFERENCES_TAB_IDS.ACCOUNTS]
+    .sections[SETTINGS_APP_PREFERENCES_SECTION_IDS.ACCOUNTS];
+
 export const SettingsAccountGroupsSection = ({
   builtInAccountApp,
 }: SettingsAccountGroupsSectionProps) => {
   const { t } = useLingui();
   const { addBuiltInAccount } = useAddBuiltInAccount();
   const { groups: allGroups, loading } = useMyAccountGroups();
+  const { applicationsWithPreferences } = useApplicationsWithPreferences();
 
   const groups = isDefined(builtInAccountApp)
     ? allGroups.filter((group) =>
@@ -49,7 +59,7 @@ export const SettingsAccountGroupsSection = ({
   return (
     <Section.Root>
       <Section.Header
-        title={t`Accounts`}
+        title={t(ACCOUNTS_SECTION.label)}
         description={t`Shared accounts between apps`}
       />
       {loading ? (
@@ -75,6 +85,12 @@ export const SettingsAccountGroupsSection = ({
                 <SettingsAccountGroupTableRow
                   key={group.id}
                   group={group}
+                  hasApplicationSettings={isNonEmptyArray(
+                    getAccountGroupApplicationsWithSettings({
+                      group,
+                      applicationsWithPreferences,
+                    }),
+                  )}
                   builtInAccountApp={builtInAccountApp}
                 />
               ))}

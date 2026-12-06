@@ -1,3 +1,4 @@
+import { RESERVED_SYSTEM_FIELD_TYPE_BY_NAME } from 'twenty-shared/metadata';
 import { FieldMetadataType } from 'twenty-shared/types';
 
 import { type UniversalFlatFieldMetadata } from 'src/engine/workspace-manager/workspace-migration/universal-flat-entity/types/universal-flat-field-metadata.type';
@@ -15,7 +16,7 @@ type PartialSystemFlatFieldMetadata<
 >;
 
 const PARTIAL_ID_FIELD = {
-  type: FieldMetadataType.UUID,
+  type: RESERVED_SYSTEM_FIELD_TYPE_BY_NAME.id,
   name: 'id',
   label: 'ID',
   icon: 'Icon123',
@@ -35,6 +36,7 @@ const PARTIAL_ID_FIELD = {
   overrides: null,
   morphId: null,
   universalSettings: null,
+  formula: null,
   relationTargetObjectMetadataUniversalIdentifier: null,
   relationTargetFieldMetadataUniversalIdentifier: null,
   viewFilterUniversalIdentifiers: [],
@@ -46,10 +48,14 @@ const PARTIAL_ID_FIELD = {
   fieldPermissionUniversalIdentifiers: [],
   viewSortUniversalIdentifiers: [],
   searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
 } as const satisfies PartialSystemFlatFieldMetadata<FieldMetadataType.UUID>;
 
 const PARTIAL_CREATED_AT_FIELD = {
-  type: FieldMetadataType.DATE_TIME,
+  type: RESERVED_SYSTEM_FIELD_TYPE_BY_NAME.createdAt,
   name: 'createdAt',
   label: 'Creation date',
   icon: 'IconCalendar',
@@ -69,6 +75,7 @@ const PARTIAL_CREATED_AT_FIELD = {
   overrides: null,
   morphId: null,
   universalSettings: null,
+  formula: null,
   relationTargetObjectMetadataUniversalIdentifier: null,
   relationTargetFieldMetadataUniversalIdentifier: null,
   viewFilterUniversalIdentifiers: [],
@@ -80,10 +87,14 @@ const PARTIAL_CREATED_AT_FIELD = {
   fieldPermissionUniversalIdentifiers: [],
   viewSortUniversalIdentifiers: [],
   searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
 } as const satisfies PartialSystemFlatFieldMetadata<FieldMetadataType.DATE_TIME>;
 
 const PARTIAL_UPDATED_AT_FIELD = {
-  type: FieldMetadataType.DATE_TIME,
+  type: RESERVED_SYSTEM_FIELD_TYPE_BY_NAME.updatedAt,
   name: 'updatedAt',
   label: 'Last update',
   icon: 'IconCalendarClock',
@@ -103,6 +114,7 @@ const PARTIAL_UPDATED_AT_FIELD = {
   overrides: null,
   morphId: null,
   universalSettings: null,
+  formula: null,
   relationTargetObjectMetadataUniversalIdentifier: null,
   relationTargetFieldMetadataUniversalIdentifier: null,
   viewFilterUniversalIdentifiers: [],
@@ -114,10 +126,14 @@ const PARTIAL_UPDATED_AT_FIELD = {
   fieldPermissionUniversalIdentifiers: [],
   viewSortUniversalIdentifiers: [],
   searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
 } as const satisfies PartialSystemFlatFieldMetadata<FieldMetadataType.DATE_TIME>;
 
 const PARTIAL_DELETED_AT_FIELD = {
-  type: FieldMetadataType.DATE_TIME,
+  type: RESERVED_SYSTEM_FIELD_TYPE_BY_NAME.deletedAt,
   name: 'deletedAt',
   label: 'Deleted at',
   icon: 'IconCalendarClock',
@@ -137,6 +153,7 @@ const PARTIAL_DELETED_AT_FIELD = {
   overrides: null,
   morphId: null,
   universalSettings: null,
+  formula: null,
   relationTargetObjectMetadataUniversalIdentifier: null,
   relationTargetFieldMetadataUniversalIdentifier: null,
   viewFilterUniversalIdentifiers: [],
@@ -148,10 +165,14 @@ const PARTIAL_DELETED_AT_FIELD = {
   fieldPermissionUniversalIdentifiers: [],
   viewSortUniversalIdentifiers: [],
   searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
 } as const satisfies PartialSystemFlatFieldMetadata<FieldMetadataType.DATE_TIME>;
 
 const PARTIAL_CREATED_BY_FIELD = {
-  type: FieldMetadataType.ACTOR,
+  type: RESERVED_SYSTEM_FIELD_TYPE_BY_NAME.createdBy,
   name: 'createdBy',
   label: 'Created by',
   icon: 'IconCreativeCommonsSa',
@@ -171,6 +192,7 @@ const PARTIAL_CREATED_BY_FIELD = {
   overrides: null,
   morphId: null,
   universalSettings: null,
+  formula: null,
   relationTargetObjectMetadataUniversalIdentifier: null,
   relationTargetFieldMetadataUniversalIdentifier: null,
   viewFilterUniversalIdentifiers: [],
@@ -182,10 +204,14 @@ const PARTIAL_CREATED_BY_FIELD = {
   fieldPermissionUniversalIdentifiers: [],
   viewSortUniversalIdentifiers: [],
   searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
 } as const satisfies PartialSystemFlatFieldMetadata<FieldMetadataType.ACTOR>;
 
 const PARTIAL_UPDATED_BY_FIELD = {
-  type: FieldMetadataType.ACTOR,
+  type: RESERVED_SYSTEM_FIELD_TYPE_BY_NAME.updatedBy,
   name: 'updatedBy',
   label: 'Updated by',
   icon: 'IconUserCircle',
@@ -205,6 +231,7 @@ const PARTIAL_UPDATED_BY_FIELD = {
   overrides: null,
   morphId: null,
   universalSettings: null,
+  formula: null,
   relationTargetObjectMetadataUniversalIdentifier: null,
   relationTargetFieldMetadataUniversalIdentifier: null,
   viewFilterUniversalIdentifiers: [],
@@ -216,10 +243,14 @@ const PARTIAL_UPDATED_BY_FIELD = {
   fieldPermissionUniversalIdentifiers: [],
   viewSortUniversalIdentifiers: [],
   searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
 } as const satisfies PartialSystemFlatFieldMetadata<FieldMetadataType.ACTOR>;
 
 const PARTIAL_POSITION_FIELD = {
-  type: FieldMetadataType.POSITION,
+  type: RESERVED_SYSTEM_FIELD_TYPE_BY_NAME.position,
   name: 'position',
   label: 'Position',
   icon: 'IconHierarchy2',
@@ -239,6 +270,7 @@ const PARTIAL_POSITION_FIELD = {
   overrides: null,
   morphId: null,
   universalSettings: null,
+  formula: null,
   relationTargetObjectMetadataUniversalIdentifier: null,
   relationTargetFieldMetadataUniversalIdentifier: null,
   viewFilterUniversalIdentifiers: [],
@@ -250,6 +282,10 @@ const PARTIAL_POSITION_FIELD = {
   fieldPermissionUniversalIdentifiers: [],
   viewSortUniversalIdentifiers: [],
   searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
 } as const satisfies PartialSystemFlatFieldMetadata<FieldMetadataType.POSITION>;
 
 const PARTIAL_SEARCH_VECTOR_FIELD = {
@@ -275,6 +311,7 @@ const PARTIAL_SEARCH_VECTOR_FIELD = {
   morphId: null,
   // universalSettings for searchVector is computed at runtime from the object's searchFieldMetadata targets
   universalSettings: null,
+  formula: null,
   relationTargetObjectMetadataUniversalIdentifier: null,
   relationTargetFieldMetadataUniversalIdentifier: null,
   viewFilterUniversalIdentifiers: [],
@@ -286,6 +323,10 @@ const PARTIAL_SEARCH_VECTOR_FIELD = {
   fieldPermissionUniversalIdentifiers: [],
   viewSortUniversalIdentifiers: [],
   searchFieldMetadataUniversalIdentifiers: [],
+  fieldMetadataOptionUniversalIdentifiers: [],
+  rowLevelPermissionPredicateUniversalIdentifiers: [],
+  relationRowLevelPermissionPredicateUniversalIdentifiers: [],
+  workspaceMemberRowLevelPermissionPredicateUniversalIdentifiers: [],
 } as const satisfies PartialSystemFlatFieldMetadata<FieldMetadataType.TS_VECTOR>;
 
 export const PARTIAL_SYSTEM_FLAT_FIELD_METADATAS = {

@@ -22,10 +22,12 @@ import {
   CONNECTED_ACCOUNTS,
   FATHOM_ACCOUNT_ID,
   FATHOM_APPLICATION_ID,
+  FATHOM_ONLY_ACCOUNT_ID,
   GOOGLE_ACCOUNT_ID,
   GOOGLE_MESSAGE_CHANNEL_ID,
   MESSAGE_CHANNELS,
   MICROSOFT_ACCOUNT_ID,
+  USER_SETTINGS_APPLICATION_PREFERENCES_GRAPHQL_HANDLER,
   deleteConnectedAccount,
   disconnectConnectedAccount,
   seedAccountGroupsStory,
@@ -53,7 +55,7 @@ const meta: Meta<PageDecoratorArgs> = {
   component: SettingsAccounts,
   decorators: [PageDecorator],
   args: {
-    routePath: '/settings/accounts',
+    routePath: '/settings/app-preferences',
   },
   parameters: {
     layout: 'fullscreen',
@@ -127,18 +129,6 @@ const accountsTabStory: Story = {
   args: { ...accountGroupsStory.args, routeHash: '#accounts' },
 };
 
-export const Default: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-
-    await canvas.findByText('Connected accounts', undefined, {
-      timeout: 3000,
-    });
-
-    expect(canvas.queryByText('Apps preferences')).not.toBeInTheDocument();
-  },
-};
-
 export const AppsTabOpensByDefault: Story = {
   ...accountGroupsStory,
   play: async ({ canvasElement }) => {
@@ -184,6 +174,7 @@ export const AccountsGroupedByEmail: Story = {
     expect(
       timRow.queryByRole('img', { name: 'Granola' }),
     ).not.toBeInTheDocument();
+    expect(await timRow.findByText('Synced')).toBeVisible();
     expect(canvas.getByRole('link', { name: 'tim@apple.dev' })).toHaveAttribute(
       'href',
       `/settings/app-preferences/accounts/${GOOGLE_ACCOUNT_ID}`,
@@ -197,6 +188,7 @@ export const AccountsGroupedByEmail: Story = {
     const notesRow = getTableRow(canvasElement, 'notes@apple.dev');
 
     expect(notesRow.getByRole('img', { name: 'Fathom' })).toBeVisible();
+    expect(notesRow.getByText('Connected')).toBeVisible();
     expect(
       notesRow.queryByRole('img', { name: 'Gmail and Calendar' }),
     ).not.toBeInTheDocument();
@@ -316,11 +308,11 @@ export const AccountsTabWithoutAccountsOffersConnectCards: Story = {
     const canvas = within(canvasElement);
 
     expect(
-      await canvas.findByText('Connect with Gmail and Calendar', undefined, {
+      await canvas.findByText('Connect with Google', undefined, {
         timeout: 3000,
       }),
     ).toBeVisible();
-    expect(canvas.getByText('Connect with Outlook')).toBeVisible();
+    expect(canvas.getByText('Connect with Microsoft')).toBeVisible();
     const linearCard = await canvas.findByText(
       'Connect with Linear',
       undefined,
@@ -388,6 +380,32 @@ export const RowOpensAccountPage: Story = {
         'Navigated to /settings/app-preferences/accounts/:connectedAccountId',
       ),
     ).toBeVisible();
+  },
+};
+
+export const AppOnlyAccountWithAppSettingsOpensAccountPage: Story = {
+  ...accountsTabStory,
+  parameters: {
+    msw: {
+      handlers: [
+        USER_SETTINGS_APPLICATION_PREFERENCES_GRAPHQL_HANDLER,
+        ...ACCOUNT_GROUPS_GRAPHQL_HANDLERS,
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    expect(
+      await canvas.findByRole(
+        'link',
+        { name: 'notes@apple.dev' },
+        { timeout: 3000 },
+      ),
+    ).toHaveAttribute(
+      'href',
+      `/settings/app-preferences/accounts/${FATHOM_ONLY_ACCOUNT_ID}`,
+    );
   },
 };
 

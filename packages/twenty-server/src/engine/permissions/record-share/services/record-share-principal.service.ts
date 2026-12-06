@@ -3,19 +3,24 @@
 import { Injectable } from '@nestjs/common';
 
 import { msg } from '@lingui/core/macro';
-import { RecordSharePrincipalType } from 'twenty-shared/types';
-import { isDefined } from 'twenty-shared/utils';
+import {
+  type FeatureFlagKey,
+  RecordSharePrincipalType,
+} from 'twenty-shared/types';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 
+import { RecordPermissionsReadService } from 'src/engine/permissions/record-permissions-read.service';
+import { PrincipalPermissionsReadService } from 'src/engine/permissions/principal-permissions-read.service';
 import {
   RecordShareException,
   RecordShareExceptionCode,
 } from 'src/engine/permissions/record-share/record-share.exception';
+import { canRecordShareAccessOperation } from 'src/engine/permissions/internal/record-share/utils/can-record-share-access-operation.util';
 import { type RecordShareInput } from 'src/engine/permissions/record-share/types/record-share-input.type';
-import { buildWorkspaceMemberRowAccessPolicySubject } from 'src/engine/permissions/principal/utils/build-workspace-member-row-access-policy-subject.util';
+import { resolveRecordSharePrincipalRoleIds } from 'src/engine/permissions/internal/record-share/utils/resolve-record-share-principal-role-ids.util';
 import { type FlatObjectMetadata } from 'src/engine/metadata-modules/flat-object-metadata/types/flat-object-metadata.type';
-import { type WorkspaceTransactionScope } from 'src/engine/twenty-orm/types/workspace-transaction-scope.type';
+import { type RecordPermissionTransactionScope } from 'src/engine/permissions/types/record-permission-transaction-scope.type';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
-import { type WorkspaceMemberWorkspaceEntity } from 'src/modules/workspace-member/standard-objects/workspace-member.workspace-entity';
 
 type RecordSharePrincipal = Pick<
   RecordShareInput,
@@ -24,67 +29,24 @@ type RecordSharePrincipal = Pick<
 
 @Injectable()
 export class RecordSharePrincipalService {
-  constructor(private readonly workspaceCacheService: WorkspaceCacheService) {}
+  constructor(
+    private readonly workspaceCacheService: WorkspaceCacheService,
+    private readonly recordPermissionsReadService: RecordPermissionsReadService,
+    private readonly principalPermissionsReadService: PrincipalPermissionsReadService,
+  ) {}
 
-  // Undefined for everyone, and for a member who left or whose membership is gone
-  async resolveRoleIds({
-    workspaceId,
-    principals,
-  }: {
-    workspaceId: string;
-    principals: RecordSharePrincipal[];
-  }): Promise<(string | undefined)[]> {
-    const { flatWorkspaceMemberMaps, userWorkspaceRoleMap } =
-      await this.workspaceCacheService.getOrRecompute(workspaceId, [
-        'flatWorkspaceMemberMaps',
-        'userWorkspaceRoleMap',
-      ]);
-
-    return principals.map((principal) => {
-      switch (principal.principalType) {
-        case RecordSharePrincipalType.ROLE:
-          return principal.principalId;
-        case RecordSharePrincipalType.WORKSPACE_MEMBER: {
-          const flatWorkspaceMember =
-            flatWorkspaceMemberMaps.byId[principal.principalId];
-
-          if (
-            !isDefined(flatWorkspaceMember) ||
-            isDefined(flatWorkspaceMember.deletedAt)
-          ) {
-            return undefined;
-          }
-
-          const userWorkspaceId =
-            flatWorkspaceMemberMaps.userWorkspaceIdByUserId[
-              flatWorkspaceMember.userId
-            ];
-
-          return isDefined(userWorkspaceId)
-            ? userWorkspaceRoleMap[userWorkspaceId]
-            : undefined;
-        }
-        default:
-          return undefined;
-      }
-    });
-  }
-
-  // Without reach beyond roles, a grant the recipient's role cannot use would
-  // be stored without ever taking effect. Runs after the grants are written:
-  // they satisfy the share gate, so only the role and its row filter are tested
-  async assertPrincipalsReachRecordsOrThrow({
+  async assertShareRecipientsCanReadRecordsOrThrow({
     workspaceId,
     transactionScope,
     flatObjectMetadata,
-    canShareBeyondRole,
+    featureFlagsMap,
     principals,
     recordIds,
   }: {
     workspaceId: string;
-    transactionScope: WorkspaceTransactionScope;
+    transactionScope: RecordPermissionTransactionScope;
     flatObjectMetadata: FlatObjectMetadata;
-    canShareBeyondRole: boolean;
+    featureFlagsMap: Partial<Record<FeatureFlagKey, boolean>>;
     principals: RecordSharePrincipal[];
     recordIds: string[];
   }): Promise<void> {
@@ -96,49 +58,43 @@ export class RecordSharePrincipalService {
     if (
       namedPrincipals.length === 0 ||
       recordIds.length === 0 ||
-      canShareBeyondRole
+      canRecordShareAccessOperation({
+        flatObjectMetadata,
+        featureFlagsMap,
+        operationType: 'read',
+      })
     ) {
       return;
     }
 
-    const roleIds = await this.resolveRoleIds({
-      workspaceId,
+    const { flatWorkspaceMemberMaps, userWorkspaceRoleMap, rolesPermissions } =
+      await this.workspaceCacheService.getOrRecompute(workspaceId, [
+        'flatWorkspaceMemberMaps',
+        'userWorkspaceRoleMap',
+        'rolesPermissions',
+      ]);
+    const roleIdsByPrincipal = resolveRecordSharePrincipalRoleIds({
       principals: namedPrincipals,
+      flatWorkspaceMemberMaps,
+      userWorkspaceRoleMap,
     });
-    const {
-      rolesPermissions,
-      flatRowLevelPermissionPredicateMaps,
-      flatRowLevelPermissionPredicateGroupMaps,
-      flatFieldMetadataMaps,
-      flatObjectMetadataMaps,
-    } = await this.workspaceCacheService.getOrRecompute(workspaceId, [
-      'rolesPermissions',
-      'flatRowLevelPermissionPredicateMaps',
-      'flatRowLevelPermissionPredicateGroupMaps',
-      'flatFieldMetadataMaps',
-      'flatObjectMetadataMaps',
-    ]);
-    const repository = transactionScope.getRepository(
-      flatObjectMetadata.nameSingular,
-      { shouldBypassPermissionChecks: true },
-    );
+    const roleIdsUnableToReadObject =
+      await this.recordPermissionsReadService.filterRoleIdsWithoutReadAccess({
+        workspaceId,
+        roleIds: roleIdsByPrincipal.flat(),
+        objectMetadataId: flatObjectMetadata.id,
+      });
 
     for (const [index, principal] of namedPrincipals.entries()) {
-      const roleId = roleIds[index];
+      const roleIds = (roleIdsByPrincipal[index] ?? []).filter((roleId) =>
+        isDefined(rolesPermissions[roleId]),
+      );
 
-      if (!isDefined(roleId)) {
+      if (!isNonEmptyArray(roleIds)) {
         continue;
       }
 
-      const roleObjectsPermissions = rolesPermissions[roleId];
-
-      if (
-        isDefined(roleObjectsPermissions) &&
-        !(
-          roleObjectsPermissions[flatObjectMetadata.id]?.canReadObjectRecords ??
-          false
-        )
-      ) {
+      if (roleIds.every((roleId) => roleIdsUnableToReadObject.has(roleId))) {
         throw new RecordShareException(
           `Principal ${principal.principalId} cannot access ${flatObjectMetadata.nameSingular} records through its role`,
           RecordShareExceptionCode.INVALID_SHARE_WITH,
@@ -154,37 +110,27 @@ export class RecordSharePrincipalService {
         continue;
       }
 
-      const workspaceMember = await transactionScope
-        .getRepository<WorkspaceMemberWorkspaceEntity>('workspaceMember', {
-          shouldBypassPermissionChecks: true,
-        })
-        .findOne({ where: { id: principal.principalId } });
-      const policy = repository.buildRowAccessPolicy({
-        subject: buildWorkspaceMemberRowAccessPolicySubject({
-          roleId,
-          owningApplicationId: undefined,
-          rolesPermissions,
-          flatRowLevelPermissionPredicateMaps,
-          flatRowLevelPermissionPredicateGroupMaps,
-          flatFieldMetadataMaps,
-          flatObjectMetadataMaps,
-          workspaceMemberId: principal.principalId,
-          workspaceMember: workspaceMember ?? undefined,
-        }),
-        operationType: 'select',
-      });
-      const reachableRecordIds =
-        await repository.findRecordIdsAdmittedByRowAccessPolicy({
+      const canRecipientReadRecords =
+        await this.recordPermissionsReadService.canAccessRecords({
+          operationType: 'read',
+          principals:
+            await this.principalPermissionsReadService.resolvePermissionsPrincipals(
+              {
+                authContext: {
+                  type: 'user',
+                  workspace: { id: workspaceId },
+                  workspaceMemberId: principal.principalId,
+                },
+              },
+            ),
+          objectMetadataId: flatObjectMetadata.id,
           recordIds,
-          policy,
+          transactionScope,
         });
-      const unreachableRecordId = recordIds.find(
-        (recordId) => !reachableRecordIds.has(recordId),
-      );
 
-      if (isDefined(unreachableRecordId)) {
+      if (!canRecipientReadRecords) {
         throw new RecordShareException(
-          `Principal ${principal.principalId} cannot see record ${unreachableRecordId} through its role`,
+          `Principal ${principal.principalId} cannot see these records through its role`,
           RecordShareExceptionCode.INVALID_SHARE_WITH,
           {
             userFriendlyMessage: msg`Their role cannot see this record, and this object is only shared with people who can.`,

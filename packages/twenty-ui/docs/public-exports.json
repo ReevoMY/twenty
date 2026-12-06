@@ -21,6 +21,25 @@
     "values": {},
     "types": {}
   },
+  "components/charts": {
+    "reExports": [],
+    "values": {
+      "BarChart": "components/charts/BarChart/BarChart",
+      "LineChart": "components/charts/LineChart/LineChart",
+      "PieChart": "components/charts/PieChart/PieChart"
+    },
+    "types": {
+      "BarChartLayout": "components/charts/BarChart/types/BarChartLayout",
+      "BarChartProps": "components/charts/BarChart/types/BarChartProps",
+      "ChartDatum": "components/charts/types/ChartDatum",
+      "ChartSeries": "components/charts/types/ChartSeries",
+      "ChartValueFormatContext": "components/charts/types/ChartValueFormatContext",
+      "ChartValueFormatter": "components/charts/types/ChartValueFormatter",
+      "LineChartProps": "components/charts/LineChart/types/LineChartProps",
+      "PieChartDatum": "components/charts/PieChart/types/PieChartDatum",
+      "PieChartProps": "components/charts/PieChart/types/PieChartProps"
+    }
+  },
   "components/code-editor": {
     "reExports": [],
     "values": {
@@ -35,17 +54,30 @@
   "components/data-display": {
     "reExports": [],
     "values": {
+      "AssistantAvatar": "components/data-display/AssistantAvatar/AssistantAvatar",
+      "AutoLinkText": "components/data-display/AutoLinkText/AutoLinkText",
       "AvatarGroup": "components/data-display/AvatarGroup/AvatarGroup",
+      "BooleanValue": "components/data-display/BooleanValue/BooleanValue",
+      "ChipLink": "components/data-display/ChipLink/ChipLink",
       "CommandBlock": "components/data-display/CommandBlock/CommandBlock",
       "DetailsRow": "components/data-display/DetailsRow/DetailsRow",
       "getIconTileColorShades": "components/data-display/TintedIconTile/utils/getIconTileColorShades",
       "JsonTree": "components/data-display/JsonTree/JsonTree",
       "MetricRow": "components/data-display/MetricRow/MetricRow",
       "StackIcon": "components/data-display/StackIcon/StackIcon",
+      "TextLink": "components/data-display/TextLink/TextLink",
       "TintedIconTile": "components/data-display/TintedIconTile/TintedIconTile"
     },
     "types": {
+      "AssistantAvatarColor": "components/data-display/AssistantAvatar/types/AssistantAvatarColor",
+      "AssistantAvatarFace": "components/data-display/AssistantAvatar/types/AssistantAvatarFace",
+      "AssistantAvatarProps": "components/data-display/AssistantAvatar/types/AssistantAvatarProps",
+      "AssistantAvatarShape": "components/data-display/AssistantAvatar/types/AssistantAvatarShape",
+      "AssistantAvatarSize": "components/data-display/AssistantAvatar/types/AssistantAvatarSize",
+      "AutoLinkTextProps": "components/data-display/AutoLinkText/types/AutoLinkTextProps",
       "AvatarGroupProps": "components/data-display/AvatarGroup/types/AvatarGroupProps",
+      "BooleanValueProps": "components/data-display/BooleanValue/types/BooleanValueProps",
+      "ChipLinkProps": "components/data-display/ChipLink/types/ChipLinkProps",
       "CommandBlockProps": "components/data-display/CommandBlock/types/CommandBlockProps",
       "DetailsRowProps": "components/data-display/DetailsRow/types/DetailsRowProps",
       "GetJsonNodeHighlighting": "components/data-display/JsonTree/types/GetJsonNodeHighlighting",
@@ -56,12 +88,14 @@
       "MetricRowProps": "components/data-display/MetricRow/types/MetricRowProps",
       "ShouldExpandNodeInitiallyProps": "components/data-display/JsonTree/types/ShouldExpandNodeInitiallyProps",
       "StackIconProps": "components/data-display/StackIcon/types/StackIconProps",
+      "TextLinkProps": "components/data-display/TextLink/types/TextLinkProps",
       "TintedIconTileProps": "components/data-display/TintedIconTile/types/TintedIconTileProps"
     }
   },
   "components/feedback": {
     "reExports": [],
     "values": {
+      "ApprovalCard": "components/feedback/ApprovalCard/ApprovalCard",
       "Callout": "components/feedback/Callout/Callout",
       "InlineBanner": "components/feedback/InlineBanner/InlineBanner",
       "Toast": "components/feedback/Toast/Toast",
@@ -70,6 +104,8 @@
       "useToast": "components/feedback/Toast/hooks/useToast"
     },
     "types": {
+      "ApprovalCardContentVariant": "components/feedback/ApprovalCard/types/ApprovalCardContentVariant",
+      "ApprovalCardProps": "components/feedback/ApprovalCard/types/ApprovalCardProps",
       "CalloutActionProps": "components/feedback/Callout/types/CalloutActionProps",
       "CalloutColor": "components/feedback/Callout/types/CalloutColor",
       "CalloutProps": "components/feedback/Callout/types/CalloutProps",
@@ -210,7 +246,6 @@
   "icon": {
     "reExports": [],
     "values": {
-      "Icon": "icon/components/Icon",
       "Icon123": "icon/components/TablerIcons",
       "IconAddressBook": "icon/components/IconAddressBook",
       "IconAdjustments": "icon/components/TablerIcons",
@@ -226,9 +261,11 @@
       "IconArchive": "icon/components/TablerIcons",
       "IconArchiveOff": "icon/components/TablerIcons",
       "IconArrowBackUp": "icon/components/TablerIcons",
+      "IconArrowBackUpDouble": "icon/components/TablerIcons",
       "IconArrowBarToDown": "icon/components/TablerIcons",
       "IconArrowBarToDownDashed": "icon/components/TablerIcons",
       "IconArrowDown": "icon/components/TablerIcons",
+      "IconArrowForwardUp": "icon/components/TablerIcons",
       "IconArrowLeft": "icon/components/TablerIcons",
       "IconArrowMerge": "icon/components/TablerIcons",
       "IconArrowRight": "icon/components/TablerIcons",
@@ -254,6 +291,9 @@
       "IconBookmarkPlus": "icon/components/TablerIcons",
       "IconBox": "icon/components/TablerIcons",
       "IconBoxMultiple": "icon/components/TablerIcons",
+      "IconBoxMultiple2": "icon/components/TablerIcons",
+      "IconBoxMultiple3": "icon/components/TablerIcons",
+      "IconBoxMultiple4": "icon/components/TablerIcons",
       "IconBrackets": "icon/components/TablerIcons",
       "IconBracketsAngle": "icon/components/TablerIcons",
       "IconBracketsContain": "icon/components/TablerIcons",
@@ -266,10 +306,13 @@
       "IconBrandGoogle": "icon/components/TablerIcons",
       "IconBrandGraphql": "icon/components/TablerIcons",
       "IconBrandGroq": "icon/components/IconBrandGroq",
+      "IconBrandHubspot": "icon/components/IconBrandHubspot",
       "IconBrandLinkedin": "icon/components/TablerIcons",
       "IconBrandMistral": "icon/components/IconBrandMistral",
       "IconBrandNpm": "icon/components/TablerIcons",
       "IconBrandOpenai": "icon/components/TablerIcons",
+      "IconBrandPipedrive": "icon/components/IconBrandPipedrive",
+      "IconBrandSalesforce": "icon/components/IconBrandSalesforce",
       "IconBrandTypesafeAi": "icon/components/IconBrandTypesafeAi",
       "IconBrandTypescript": "icon/components/TablerIcons",
       "IconBrandWhatsapp": "icon/components/TablerIcons",
@@ -287,6 +330,7 @@
       "IconCalendarTime": "icon/components/TablerIcons",
       "IconCalendarWeek": "icon/components/TablerIcons",
       "IconCalendarX": "icon/components/TablerIcons",
+      "IconCamera": "icon/components/TablerIcons",
       "IconCancel": "icon/components/TablerIcons",
       "IconCaretLeft": "icon/components/TablerIcons",
       "IconCaretRight": "icon/components/TablerIcons",
@@ -299,6 +343,7 @@
       "IconChartPie": "icon/components/TablerIcons",
       "IconCheck": "icon/components/TablerIcons",
       "IconCheckbox": "icon/components/TablerIcons",
+      "IconChecks": "icon/components/TablerIcons",
       "IconChevronDown": "icon/components/TablerIcons",
       "IconChevronLeft": "icon/components/TablerIcons",
       "IconChevronRight": "icon/components/TablerIcons",
@@ -309,6 +354,15 @@
       "IconCircleCheck": "icon/components/TablerIcons",
       "IconCircleDashed": "icon/components/TablerIcons",
       "IconCircleDot": "icon/components/TablerIcons",
+      "IconCircleNumber1": "icon/components/TablerIcons",
+      "IconCircleNumber2": "icon/components/TablerIcons",
+      "IconCircleNumber3": "icon/components/TablerIcons",
+      "IconCircleNumber4": "icon/components/TablerIcons",
+      "IconCircleNumber5": "icon/components/TablerIcons",
+      "IconCircleNumber6": "icon/components/TablerIcons",
+      "IconCircleNumber7": "icon/components/TablerIcons",
+      "IconCircleNumber8": "icon/components/TablerIcons",
+      "IconCircleNumber9": "icon/components/TablerIcons",
       "IconCircleOff": "icon/components/TablerIcons",
       "IconCirclePlus": "icon/components/TablerIcons",
       "IconCircleX": "icon/components/TablerIcons",
@@ -317,6 +371,7 @@
       "IconClockHour8": "icon/components/TablerIcons",
       "IconClockPlay": "icon/components/TablerIcons",
       "IconClockShare": "icon/components/TablerIcons",
+      "IconCloud": "icon/components/TablerIcons",
       "IconCode": "icon/components/TablerIcons",
       "IconCodeCircle": "icon/components/TablerIcons",
       "IconCoins": "icon/components/TablerIcons",
@@ -396,6 +451,7 @@
       "IconEdit": "icon/components/TablerIcons",
       "IconEditCircle": "icon/components/TablerIcons",
       "IconEraser": "icon/components/TablerIcons",
+      "IconEuStars": "icon/components/IconEuStars",
       "IconExclamationCircle": "icon/components/TablerIcons",
       "IconExternalLink": "icon/components/TablerIcons",
       "IconEye": "icon/components/TablerIcons",
@@ -479,6 +535,7 @@
       "IconLanguage": "icon/components/TablerIcons",
       "IconLayersLinked": "icon/components/TablerIcons",
       "IconLayout": "icon/components/TablerIcons",
+      "IconLayoutColumns": "icon/components/TablerIcons",
       "IconLayoutDashboard": "icon/components/TablerIcons",
       "IconLayoutGrid": "icon/components/TablerIcons",
       "IconLayoutGridAdd": "icon/components/TablerIcons",
@@ -513,6 +570,7 @@
       "IconMailCog": "icon/components/TablerIcons",
       "IconMailX": "icon/components/TablerIcons",
       "IconMap": "icon/components/TablerIcons",
+      "IconMapPin": "icon/components/TablerIcons",
       "IconMathMax": "icon/components/TablerIcons",
       "IconMathMin": "icon/components/TablerIcons",
       "IconMathXy": "icon/components/TablerIcons",
@@ -520,6 +578,7 @@
       "IconMessage": "icon/components/TablerIcons",
       "IconMessageCircle": "icon/components/TablerIcons",
       "IconMessageCirclePlus": "icon/components/TablerIcons",
+      "IconMessageHeart": "icon/components/TablerIcons",
       "IconMicrophone": "icon/components/TablerIcons",
       "IconMicrosoft": "icon/components/IconMicrosoft",
       "IconMicrosoftCalendar": "icon/components/IconMicrosoftCalendar",
@@ -588,11 +647,13 @@
       "IconRestore": "icon/components/TablerIcons",
       "IconRobot": "icon/components/TablerIcons",
       "IconRocket": "icon/components/TablerIcons",
+      "IconRosetteDiscountCheck": "icon/components/TablerIcons",
       "IconRotate": "icon/components/TablerIcons",
       "IconRotate2": "icon/components/TablerIcons",
       "IconRowInsertBottom": "icon/components/TablerIcons",
       "IconRowInsertTop": "icon/components/TablerIcons",
       "IconSearch": "icon/components/TablerIcons",
+      "IconSearchOff": "icon/components/TablerIcons",
       "IconSend": "icon/components/TablerIcons",
       "IconServer": "icon/components/TablerIcons",
       "IconServer2": "icon/components/TablerIcons",
@@ -604,6 +665,7 @@
       "IconShare2": "icon/components/TablerIcons",
       "IconShield": "icon/components/TablerIcons",
       "IconShoppingBag": "icon/components/TablerIcons",
+      "IconSignature": "icon/components/TablerIcons",
       "IconSitemap": "icon/components/TablerIcons",
       "IconSlash": "icon/components/TablerIcons",
       "IconSortAscending": "icon/components/TablerIcons",
@@ -616,7 +678,6 @@
       "IconSortZA": "icon/components/TablerIcons",
       "IconSparkle2": "icon/components/IconSparkle2",
       "IconSparkles": "icon/components/TablerIcons",
-      "IconsProvider": "icon/providers/IconsProvider",
       "IconSpy": "icon/components/TablerIcons",
       "IconSql": "icon/components/TablerIcons",
       "IconSquare": "icon/components/TablerIcons",
@@ -692,6 +753,9 @@
       "IconWorld": "icon/components/TablerIcons",
       "IconWorldWww": "icon/components/TablerIcons",
       "IconX": "icon/components/TablerIcons",
+      "IconZoomIn": "icon/components/TablerIcons",
+      "IconZoomOut": "icon/components/TablerIcons",
+      "IconZoomReset": "icon/components/TablerIcons",
       "IconZzz": "icon/components/TablerIcons",
       "IconZzzOff": "icon/components/TablerIcons",
       "IllustrationIconArray": "icon/components/IllustrationIconArray",
@@ -720,16 +784,25 @@
       "ThinkingOrbitLoaderIcon": "icon/components/ThinkingOrbitLoaderIcon",
       "TWENTY_ICON_DICTIONARY": "icon/constants/TwentyIconDictionary",
       "TWENTY_ICON_DICTIONARY_CATEGORIES": "icon/constants/TwentyIconDictionary",
-      "TWENTY_ICON_DICTIONARY_FIGMA_URL": "icon/constants/TwentyIconDictionary",
-      "useIcons": "icon/hooks/useIcons"
+      "TWENTY_ICON_DICTIONARY_FIGMA_URL": "icon/constants/TwentyIconDictionary"
     },
     "types": {
       "IconComponent": "icon/types/IconComponent",
       "IconComponentProps": "icon/types/IconComponent",
-      "IconProps": "icon/components/Icon",
       "TablerIconsProps": "icon/components/TablerIcons",
       "TwentyIconDictionaryCategory": "icon/constants/TwentyIconDictionary",
       "TwentyIconDictionaryEntry": "icon/constants/TwentyIconDictionary"
+    }
+  },
+  "icon/provider": {
+    "reExports": [],
+    "values": {
+      "Icon": "icon/provider/components/Icon",
+      "IconsProvider": "icon/provider/IconsProvider",
+      "useIcons": "icon/provider/hooks/useIcons"
+    },
+    "types": {
+      "IconProps": "icon/provider/components/Icon"
     }
   },
   "primitives": {
@@ -1061,7 +1134,8 @@
       "TabsTabProps": "primitives/navigation/Tabs/types/TabsTabProps",
       "TabsTabSize": "primitives/navigation/Tabs/types/TabsTabSize",
       "TabsTabState": "primitives/navigation/Tabs/types/TabsTabState",
-      "TabsTabValue": "primitives/navigation/Tabs/types/TabsTabValue"
+      "TabsTabValue": "primitives/navigation/Tabs/types/TabsTabValue",
+      "TabsVariant": "primitives/navigation/Tabs/types/TabsVariant"
     }
   },
   "primitives/surfaces": {
@@ -1266,6 +1340,7 @@
       "getSafeUrl": "utilities/utils/getSafeUrl",
       "getUserDevice": "utilities/device/getUserDevice",
       "isDefined": "utilities/utils/isDefined",
+      "isPageZoomGesture": "utilities/zoom/utils/isPageZoomGesture",
       "MOBILE_MEDIA_QUERY": "utilities/responsive/constants/MobileMediaQuery",
       "normalizeSearchText": "utilities/utils/normalizeSearchText",
       "parseThemeColor": "utilities/color/utils/parseThemeColor",

@@ -132,6 +132,7 @@ export const themeCssVariables = {
     accent10: 'var(--t-accent-accent10)',
     accent11: 'var(--t-accent-accent11)',
     accent12: 'var(--t-accent-accent12)',
+    transparent: 'var(--t-accent-transparent)',
   },
   background: {
     noisy: 'var(--t-background-noisy)',
@@ -142,6 +143,7 @@ export const themeCssVariables = {
     invertedPrimary: 'var(--t-background-inverted-primary)',
     invertedSecondary: 'var(--t-background-inverted-secondary)',
     danger: 'var(--t-background-danger)',
+    dangerSolid: 'var(--t-background-danger-solid)',
     transparent: {
       primary: 'var(--t-background-transparent-primary)',
       secondary: 'var(--t-background-transparent-secondary)',

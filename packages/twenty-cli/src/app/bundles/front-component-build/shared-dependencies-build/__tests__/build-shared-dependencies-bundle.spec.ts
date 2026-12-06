@@ -12,6 +12,7 @@ import {
   FRONT_COMPONENT_SHARED_DEPENDENCIES_IMPORT_SPECIFIER,
 } from 'twenty-shared/application';
 import {
+  decodeFrontComponentTypeReferences,
   createSharedDependenciesShimPlugin,
   getSharedDependenciesShimSource,
   type SharedDependenciesBuildManifest,
@@ -35,12 +36,17 @@ it('ships the export map needed to compile another component against the uploade
       JSON.stringify({
         name: 'fixture-library',
         main: 'index.js',
+        types: 'index.d.ts',
         type: 'module',
       }),
     );
     await writeFile(
       join(packagePath, 'index.js'),
       'export const label = "Current app"; export default 42;',
+    );
+    await writeFile(
+      join(packagePath, 'index.d.ts'),
+      'export declare const label: string; export default 42;',
     );
     await writeFile(join(appPath, 'package.json'), packageJson);
     await writeFile(join(appPath, 'yarn.lock'), yarnLock);
@@ -60,7 +66,24 @@ it('ships the export map needed to compile another component against the uploade
     const manifest: SharedDependenciesBuildManifest = JSON.parse(
       await readFile(join(appPath, 'output', `${builtPath}.json`), 'utf8'),
     );
+    const typeReferences = await readFile(
+      join(appPath, 'output', `${builtPath}.types.json.gz`),
+    );
+    expect(
+      decodeFrontComponentTypeReferences(typeReferences)[
+        '/node_modules/fixture-library/index.d.ts'
+      ],
+    ).toContain('label: string');
+    expect(onFileBuilt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileFolder: FileFolder.Dependencies,
+        builtPath: join('output', `${builtPath}.types.json.gz`),
+      }),
+    );
     expect(manifest).toEqual({
+      typeReferencesChecksum: createHash('sha256')
+        .update(typeReferences)
+        .digest('hex'),
       checksum: createHash('sha256').update(source).digest('hex'),
       packageJsonChecksum: computePackageJsonChecksum(packageJson),
       yarnLockChecksum: computeDependencyFileChecksum(yarnLock),
@@ -113,10 +136,8 @@ it('ships the export map needed to compile another component against the uploade
   }
 });
 
-it('keeps React DOM and Twenty UI available when rebuilding a workspace app with a sparse shared dependency declaration', async () => {
-  const appPath = await mkdtemp(
-    join(tmpdir(), 'workspace-shared-dependencies-'),
-  );
+it('shares React DOM with react-dom/client and leaves an installed Twenty UI to each component', async () => {
+  const appPath = await mkdtemp(join(tmpdir(), 'app-shared-dependencies-'));
   try {
     await symlink(
       join(MINIMAL_APP_PATH, '../../../../node_modules'),
@@ -127,14 +148,14 @@ it('keeps React DOM and Twenty UI available when rebuilding a workspace app with
       JSON.stringify({
         dependencies: { react: '19.2.0' },
         devDependencies: { 'react-dom': '19.2.0', 'twenty-ui': '2.50.0' },
-        frontComponentSharedDependencies: ['react'],
+        frontComponentSharedDependencies: ['react', 'react-dom/client'],
       }),
     );
     const context = await buildSharedDependenciesBundle({
       appPath,
       outputDir: 'output',
       sharedDependencies: {
-        dependencies: ['react'],
+        dependencies: ['react', 'react-dom/client'],
         builtPath: 'shared.mjs',
         builtChecksum: null,
       },
@@ -143,21 +164,16 @@ it('keeps React DOM and Twenty UI available when rebuilding a workspace app with
     const manifest: SharedDependenciesBuildManifest = JSON.parse(
       await readFile(join(appPath, 'output/shared.mjs.json'), 'utf8'),
     );
-    expect(manifest.exports['react-dom'].namedExports).toContain(
-      'createPortal',
-    );
-    expect(manifest.exports['react-dom/client'].namedExports).toContain(
-      'createRoot',
-    );
-    expect(
-      manifest.exports['twenty-ui/primitives/input'].namedExports,
-    ).toContain('Button');
-    expect(manifest.exports['react/jsx-runtime'].namedExports).toContain('jsx');
+    expect(Object.keys(manifest.exports).sort()).toEqual([
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'react/jsx-runtime',
+    ]);
     const component = await build({
       stdin: {
         contents: `export { createPortal } from 'react-dom';
-export { createRoot } from 'react-dom/client';
-export { Button } from 'twenty-ui/primitives/input';`,
+export { createRoot } from 'react-dom/client';`,
       },
       bundle: true,
       write: false,
@@ -191,7 +207,6 @@ export { Button } from 'twenty-ui/primitives/input';`,
     });
     expect(module.exports.createPortal).toBeTypeOf('function');
     expect(module.exports.createRoot).toBeTypeOf('function');
-    expect(module.exports.Button).toBeDefined();
   } finally {
     await rm(appPath, { recursive: true, force: true });
   }

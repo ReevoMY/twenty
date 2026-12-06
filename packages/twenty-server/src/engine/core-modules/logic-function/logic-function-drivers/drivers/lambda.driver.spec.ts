@@ -1,21 +1,64 @@
+import { PageLayoutType } from 'twenty-shared/types';
+import { FRONT_COMPONENT_BUILDER_MAX_PAYLOAD_BYTES } from 'src/engine/metadata-modules/ai/ai-front-component/constants/front-component-builder-max-payload-bytes.constant';
 import {
   Lambda,
   type State,
   waitUntilFunctionActiveV2,
 } from '@aws-sdk/client-lambda';
+import { Logger } from '@nestjs/common';
 import { isDefined } from 'twenty-shared/utils';
 
 import { CacheLockService } from 'src/engine/core-modules/cache-lock/cache-lock.service';
 import { LambdaDriver } from 'src/engine/core-modules/logic-function/logic-function-drivers/drivers/lambda.driver';
+import { type LogicFunctionTranspileParams } from 'src/engine/core-modules/logic-function/logic-function-drivers/interfaces/logic-function-driver.interface';
 import { LambdaAwsClientService } from 'src/engine/core-modules/logic-function/logic-function-drivers/drivers/lambda/services/lambda-aws-client.service';
-import { LogicFunctionRuntime } from 'src/engine/metadata-modules/logic-function/logic-function.entity';
+import { LambdaLayerManagerService } from 'src/engine/core-modules/logic-function/logic-function-drivers/drivers/lambda/services/lambda-layer-manager.service';
+import { getWorkflowCodeStepLogicFunctionId } from 'src/engine/core-modules/logic-function/logic-function-executor/utils/get-workflow-code-step-logic-function-id.util';
+import { LOGIC_FUNCTION_RUNTIME } from 'src/engine/metadata-modules/logic-function/logic-function.entity';
+import {
+  LogicFunctionException,
+  LogicFunctionExceptionCode,
+} from 'src/engine/metadata-modules/logic-function/logic-function.exception';
 
 jest.mock(
   'src/engine/metadata-modules/ai/ai-front-component/utils/get-front-component-builder-name.util',
   () => ({ getFrontComponentBuilderName: async () => 'workspace-builder' }),
 );
 
+jest.mock(
+  'src/engine/core-modules/logic-function/logic-function-drivers/drivers/lambda/utils/build-http-egress-handler-bundle.util',
+  () => ({ buildHttpEgressHandlerBundle: async () => 'exports.handler = 1;' }),
+);
+
 jest.useRealTimers();
+
+const HTTP_EGRESS_REQUEST = {
+  input: { url: 'https://api.example.com/items', method: 'GET' as const },
+  limits: { timeoutMs: 30_000, maxPayloadSizeBytes: 10 * 1024 * 1024 },
+  context: {
+    workspaceId: 'workspace-id',
+    source: 'workflow-http-test' as const,
+    userId: 'user-id',
+  },
+};
+
+const HTTP_EGRESS_RESPONSE = {
+  status: 200,
+  statusText: 'OK',
+  headers: {},
+  body: { ok: true },
+  outcomeDetails: { outcome: 'success', status: 200, durationMs: 12 },
+};
+
+// What the client's rate-limit middleware turns a TooManyRequestsException into.
+const buildRateLimitedError = () =>
+  new LogicFunctionException(
+    'Lambda rate limited InvokeCommand',
+    LogicFunctionExceptionCode.LOGIC_FUNCTION_RATE_LIMITED,
+  );
+
+const buildInvokePayload = (body: string) =>
+  Object.assign(Buffer.from(body), { transformToString: () => body });
 
 const REQUEST = {
   targetRuntime: 'browser' as const,
@@ -37,6 +80,8 @@ describe('LambdaDriver', () => {
   let functionNames: unknown[];
   let driver: LambdaDriver;
   let client: Lambda;
+  let egressInvokeOutput: { Payload?: unknown; FunctionError?: string };
+  let egressInvokeErrors: Error[];
 
   beforeEach(() => {
     state = 'Inactive';
@@ -44,6 +89,10 @@ describe('LambdaDriver', () => {
     commands = [];
     payloads = [];
     functionNames = [];
+    egressInvokeOutput = {
+      Payload: buildInvokePayload(JSON.stringify(HTTP_EGRESS_RESPONSE)),
+    };
+    egressInvokeErrors = [];
     client = new Lambda({ region: 'eu-west-1' });
     let isLocked = false;
     const cacheStorageService = jest.createMockFromModule<
@@ -85,11 +134,31 @@ describe('LambdaDriver', () => {
             state = 'Pending';
             return { response: {}, output: { State: state, $metadata: {} } };
           }
+          if (
+            commandName === 'DeleteFunctionCommand' &&
+            'FunctionName' in input
+          ) {
+            functionNames.push(input.FunctionName);
+            return { response: {}, output: { $metadata: {} } };
+          }
           if (commandName === 'InvokeCommand' && 'Payload' in input) {
             expect(state).toBe('Active');
             const payload = JSON.parse(String(input.Payload));
             payloads.push(payload);
             functionNames.push(input.FunctionName);
+
+            if (isDefined(payload.context)) {
+              const egressInvokeError = egressInvokeErrors.shift();
+
+              if (isDefined(egressInvokeError)) {
+                throw egressInvokeError;
+              }
+
+              return {
+                response: {},
+                output: { ...egressInvokeOutput, $metadata: {} },
+              };
+            }
             const response = JSON.stringify(
               payload.sourceCode
                 ? { builtCode: 'export const handler = () => 1;' }
@@ -158,24 +227,101 @@ describe('LambdaDriver', () => {
     client.destroy();
   });
 
-  it.each([LogicFunctionRuntime.NODE18, LogicFunctionRuntime.NODE22])(
-    'selects the Node builder for %s and the browser builder on the same driver',
-    async (targetRuntime) => {
-      const request = {
-        targetRuntime,
-        sourceCode: 'export const handler = () => 1;',
-        sourceFileName: 'handler.ts',
-        builtFileName: 'handler.mjs',
-      };
-      await expect(driver.transpile(request)).resolves.toEqual({
-        builtCode: 'export const handler = () => 1;',
-      });
-      await expect(driver.buildDependencies(REQUEST)).resolves.toEqual(RESULT);
-      expect(payloads[0]).toEqual({ ...request, action: 'transpile' });
-      expect(functionNames[0]).not.toBe('workspace-builder');
-      expect(functionNames[1]).toBe('workspace-builder');
-    },
-  );
+  it('selects the Node builder and the browser builder on the same driver', async () => {
+    const request: LogicFunctionTranspileParams = {
+      targetRuntime: LOGIC_FUNCTION_RUNTIME,
+      sourceCode: 'export const handler = () => 1;',
+      sourceFileName: 'handler.ts',
+      builtFileName: 'handler.mjs',
+    };
+    await expect(driver.transpile(request)).resolves.toEqual({
+      builtCode: 'export const handler = () => 1;',
+    });
+    await expect(driver.buildDependencies(REQUEST)).resolves.toEqual(RESULT);
+    expect(payloads[0]).toEqual({ ...request, action: 'transpile' });
+    expect(functionNames[0]).not.toBe('workspace-builder');
+    expect(functionNames[1]).toBe('workspace-builder');
+  });
+
+  it('deletes an application code step executor under its prefixed name', async () => {
+    jest
+      .spyOn(LambdaLayerManagerService.prototype, 'deleteSdkLayer')
+      .mockResolvedValue();
+    const codeStepExecutorId = getWorkflowCodeStepLogicFunctionId({
+      workspaceId: 'workspace-id',
+      applicationUniversalIdentifier: 'application-universal-identifier',
+    });
+
+    await driver.deleteApplicationResources({
+      workspaceId: 'workspace-id',
+      applicationUniversalIdentifier: 'application-universal-identifier',
+    });
+
+    expect(functionNames).toEqual([`workflow-code-step-${codeStepExecutorId}`]);
+  });
+
+  it('warms up an executor without naming a handler to run', async () => {
+    state = 'Active';
+
+    await driver.warmUp({
+      flatLogicFunction: { id: 'logic-function-id' },
+      env: { MY_VARIABLE: 'value' },
+      secretValues: [],
+    });
+
+    expect(functionNames).toEqual(['logic-function-id']);
+    expect(payloads).toEqual([
+      { isWarmUp: true, env: { MY_VARIABLE: 'value' } },
+    ]);
+  });
+
+  it('redacts secret values from a failed warm-up in the logs', async () => {
+    state = 'Active';
+    client.middlewareStack.add(
+      () => async () => ({
+        response: {},
+        output: {
+          FunctionError: 'Unhandled',
+          Payload: buildInvokePayload(
+            '{"errorMessage":"Invalid key sk_live_secret_value"}',
+          ),
+          $metadata: {},
+        },
+      }),
+      { step: 'initialize', priority: 'high' },
+    );
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    await driver.warmUp({
+      flatLogicFunction: { id: 'logic-function-id' },
+      env: { API_KEY: 'sk_live_secret_value' },
+      secretValues: ['sk_live_secret_value'],
+    });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('Invalid key [REDACTED]');
+    expect(warn.mock.calls[0][0]).not.toContain('sk_live_secret_value');
+  });
+
+  it('rejects oversized browser requests before provisioning or invoking Lambda', async () => {
+    await expect(
+      driver.transpile({
+        targetRuntime: 'browser',
+        workspaceId: 'workspace',
+        typeReferences: 'x'.repeat(FRONT_COMPONENT_BUILDER_MAX_PAYLOAD_BYTES),
+        manifest: { checksum: 'a'.repeat(64), exports: {} },
+        input: {
+          componentId: 'component',
+          name: 'Component',
+          pageLayoutType: PageLayoutType.DASHBOARD,
+          source: 'export const Component = () => <div />;',
+        },
+      }),
+    ).rejects.toThrow('request exceeds the 6 MiB limit');
+    expect(commands).toEqual([]);
+  });
 
   it('reactivates an idle builder before sending the build exactly once', async () => {
     await expect(driver.buildDependencies(REQUEST)).resolves.toEqual(RESULT);
@@ -232,5 +378,102 @@ describe('LambdaDriver', () => {
     await expect(driver.buildDependencies(REQUEST)).rejects.toThrow();
     expect(commands).not.toContain('UpdateFunctionConfigurationCommand');
     expect(payloads).toHaveLength(0);
+  });
+  describe('executeHttpRequest', () => {
+    beforeEach(() => {
+      state = 'Active';
+    });
+
+    it('runs the request in the egress Lambda', async () => {
+      const output = await driver.executeHttpRequest(HTTP_EGRESS_REQUEST);
+
+      expect(output).toEqual(HTTP_EGRESS_RESPONSE);
+      expect(String(functionNames[0])).toMatch(/^twenty-http-egress/);
+      expect(payloads[0]).toEqual({
+        ...HTTP_EGRESS_REQUEST,
+        limits: { timeoutMs: 30_000, maxPayloadSizeBytes: 4 * 1024 * 1024 },
+      });
+    });
+
+    it('reports an unavailable egress without retrying the invoke', async () => {
+      egressInvokeErrors = [new Error('Service unavailable')];
+
+      const output = await driver.executeHttpRequest(HTTP_EGRESS_REQUEST);
+
+      expect(output).toMatchObject({
+        errorMessage:
+          'Outbound HTTP requests are temporarily unavailable. Try again later.',
+        outcomeDetails: {
+          outcome: 'other-error',
+          errorCode: 'EGRESS_UNAVAILABLE',
+        },
+      });
+      expect(
+        commands.filter((command) => command === 'InvokeCommand'),
+      ).toHaveLength(1);
+    });
+
+    it('retries an invoke that Lambda rate limited, since it never ran', async () => {
+      egressInvokeErrors = [buildRateLimitedError()];
+
+      const output = await driver.executeHttpRequest(HTTP_EGRESS_REQUEST);
+
+      expect(output).toEqual(HTTP_EGRESS_RESPONSE);
+      expect(
+        commands.filter((command) => command === 'InvokeCommand'),
+      ).toHaveLength(2);
+    });
+
+    it('reports unavailable once rate-limited retries run out', async () => {
+      egressInvokeErrors = [
+        buildRateLimitedError(),
+        buildRateLimitedError(),
+        buildRateLimitedError(),
+      ];
+
+      const output = await driver.executeHttpRequest(HTTP_EGRESS_REQUEST);
+
+      expect(output).toMatchObject({
+        outcomeDetails: { errorCode: 'EGRESS_UNAVAILABLE' },
+      });
+      expect(
+        commands.filter((command) => command === 'InvokeCommand'),
+      ).toHaveLength(3);
+    });
+
+    it('reports a stalled invoke as unavailable rather than a request timeout', async () => {
+      egressInvokeErrors = [
+        Object.assign(new Error('The operation was aborted due to timeout'), {
+          name: 'TimeoutError',
+        }),
+      ];
+
+      const output = await driver.executeHttpRequest(HTTP_EGRESS_REQUEST);
+
+      expect(output).toMatchObject({
+        errorMessage:
+          'Outbound HTTP requests are temporarily unavailable. Try again later.',
+        outcomeDetails: { errorCode: 'EGRESS_UNAVAILABLE' },
+      });
+    });
+
+    it('reports a Lambda timeout as a request timeout', async () => {
+      egressInvokeOutput = {
+        FunctionError: 'Unhandled',
+        Payload: buildInvokePayload(
+          JSON.stringify({
+            errorType: 'Sandbox.Timedout',
+            errorMessage: 'Task timed out after 35.00 seconds',
+          }),
+        ),
+      };
+
+      const output = await driver.executeHttpRequest(HTTP_EGRESS_REQUEST);
+
+      expect(output).toMatchObject({
+        errorMessage: 'Request timed out after 30s',
+        outcomeDetails: { outcome: 'timeout' },
+      });
+    });
   });
 });

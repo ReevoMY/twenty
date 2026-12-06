@@ -131,6 +131,7 @@ export type ThemeType = {
     accent10: string;
     accent11: string;
     accent12: string;
+    transparent: string;
   };
   background: {
     noisy: string;
@@ -141,6 +142,7 @@ export type ThemeType = {
     invertedPrimary: string;
     invertedSecondary: string;
     danger: string;
+    dangerSolid: string;
     transparent: {
       primary: string;
       secondary: string;

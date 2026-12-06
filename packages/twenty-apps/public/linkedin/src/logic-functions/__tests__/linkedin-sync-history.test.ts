@@ -52,6 +52,9 @@ describe('linkedinSyncHistoryHandler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.kvStore.clear();
+    mocks.kvStore.set('linkedin-settings:connection-id', {
+      importPolicy: 'ALL',
+    });
     mocks.listConnections.mockResolvedValue([
       {
         id: 'connection-id',
@@ -95,6 +98,42 @@ describe('linkedinSyncHistoryHandler', () => {
     await syncHistory();
 
     expect(mocks.enqueueJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits the run to the most recent conversations', async () => {
+    await syncHistory();
+
+    expect(mocks.kvStore.get(HISTORY_KEY)).toEqual(
+      expect.objectContaining({ status: 'IMPORTING', conversationLimit: 50 }),
+    );
+  });
+
+  it('imports the selected conversations', async () => {
+    mocks.kvStore.set('linkedin-settings:connection-id', {
+      importPolicy: 'SELECTED',
+      selectedChats: [{ id: 'chat-1', name: 'chat-1' }],
+    });
+
+    await syncHistory();
+
+    expect(mocks.enqueueJobs).toHaveBeenCalledOnce();
+    expect(mocks.kvStore.get(HISTORY_KEY)).toEqual(
+      expect.objectContaining({
+        status: 'IMPORTING',
+        importPolicy: 'SELECTED',
+      }),
+    );
+  });
+
+  it('imports nothing while no conversation is selected', async () => {
+    mocks.kvStore.set('linkedin-settings:connection-id', {
+      importPolicy: 'SELECTED',
+      selectedChats: [],
+    });
+
+    await syncHistory();
+
+    expect(mocks.enqueueJobs).not.toHaveBeenCalled();
   });
 
   it('leaves a running import alone', async () => {

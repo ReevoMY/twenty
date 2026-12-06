@@ -315,7 +315,7 @@ export const SETTINGS_BILLING_PLAN_COMPARISON_ROWS = [
     type: 'feature',
   },
   {
-    featureLabel: msg`Row-level permissions`,
+    featureLabel: msg`Record-level permissions`,
     plans: {
       [BillingPlanKey.ENTERPRISE]: { kind: 'text', text: msg`Unlimited` },
       [BillingPlanKey.ORGANIZATION_V2]: { kind: 'text', text: msg`Unlimited` },
@@ -444,16 +444,6 @@ export const SETTINGS_BILLING_PLAN_COMPARISON_ROWS = [
       [BillingPlanKey.ORGANIZATION_V2]: { kind: 'included' },
       [BillingPlanKey.PRO]: { kind: 'excluded' },
       [BillingPlanKey.PRO_V2]: { kind: 'excluded' },
-    },
-    type: 'feature',
-  },
-  {
-    featureLabel: msg`Onboarding Packs`,
-    plans: {
-      [BillingPlanKey.ENTERPRISE]: { kind: 'included' },
-      [BillingPlanKey.ORGANIZATION_V2]: { kind: 'included' },
-      [BillingPlanKey.PRO]: { kind: 'included' },
-      [BillingPlanKey.PRO_V2]: { kind: 'included' },
     },
     type: 'feature',
   },

@@ -1,8 +1,10 @@
-import { type PackageJson } from 'type-fest';
 import { getWatchInputPlugins } from '@/app/dev/collect-watch-inputs';
 import { getBaseFrontComponentBuildOptions } from '@/app/bundles/front-component-build/utils/get-base-front-component-build-options';
 import { type OnFileBuiltCallback } from '@/app/bundles/types/on-file-built-callback.type';
 import {
+  collectFrontComponentTypeReferences,
+  encodeFrontComponentTypeReferencesOrThrow,
+  getSharedDependenciesTypeReferencesPath,
   getSharedDependenciesEntrySource,
   normalizeFrontComponentSharedDependencies,
   getSharedDependenciesBuildManifestPath,
@@ -11,7 +13,7 @@ import {
 } from 'twenty-shared/front-component-build';
 import { enumerateSharedDependenciesExportNames } from '@/app/bundles/front-component-build/shared-dependencies-build/utils/enumerate-shared-dependencies-export-names';
 import { getSharedDependenciesNamespaceCollisions } from '@/app/bundles/front-component-build/shared-dependencies-build/utils/get-shared-dependencies-namespace-collisions';
-import { ensureDir, pathExists, readJson } from '@/app/fs-utils';
+import { ensureDir, pathExists } from '@/app/fs-utils';
 import crypto from 'crypto';
 import * as esbuild from 'esbuild';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -36,15 +38,8 @@ export const buildSharedDependenciesBundle = async ({
   sharedDependencies: FrontComponentSharedDependenciesManifest;
   onFileBuilt: OnFileBuiltCallback;
 }): Promise<SharedDependenciesBuildContext> => {
-  const packageJson = await readJson<PackageJson>(
-    join(appPath, 'package.json'),
-  );
   const dependencies = normalizeFrontComponentSharedDependencies({
     dependencies: sharedDependencies.dependencies,
-    packageNames: Object.keys({
-      ...packageJson.dependencies,
-      ...packageJson.devDependencies,
-    }),
   });
   const namespaceCollisions =
     getSharedDependenciesNamespaceCollisions(dependencies);
@@ -104,8 +99,27 @@ export const buildSharedDependenciesBundle = async ({
     checksum,
   });
 
+  const typeReferences = encodeFrontComponentTypeReferencesOrThrow(
+    collectFrontComponentTypeReferences({ directory: appPath, dependencies }),
+  );
+  const typeReferencesChecksum = crypto
+    .createHash('sha256')
+    .update(typeReferences)
+    .digest('hex');
+  await writeFile(
+    getSharedDependenciesTypeReferencesPath(absoluteBuiltPath),
+    typeReferences,
+  );
+  await onFileBuilt({
+    fileFolder: FileFolder.Dependencies,
+    builtPath: getSharedDependenciesTypeReferencesPath(builtPath),
+    sourcePath: 'package.json',
+    checksum: typeReferencesChecksum,
+  });
+
   const yarnLockPath = join(appPath, 'yarn.lock');
   const buildManifest: SharedDependenciesBuildManifest = {
+    typeReferencesChecksum,
     checksum,
     packageJsonChecksum: computePackageJsonChecksum(
       await readFile(join(appPath, 'package.json'), 'utf-8'),

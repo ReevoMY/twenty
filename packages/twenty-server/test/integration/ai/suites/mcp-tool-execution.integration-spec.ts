@@ -12,6 +12,8 @@ const TOOL_NAMES = {
   createNote: 'create_one_note',
   createNoteTarget: 'create_one_note_target',
   createPerson: 'create_one_person',
+  findCompanies: 'find_many_companies',
+  findPeople: 'find_many_people',
   mergeCompanies: 'merge_many_companies',
   groupByNoteTargets: 'group_by_note_targets',
   groupByCompanies: 'group_by_companies',
@@ -36,10 +38,13 @@ type LearnToolsPayload = {
     inputSchema?: Record<string, unknown>;
   }>;
   notFound: string[];
+  suggestions?: Record<string, string[]>;
   message: string;
 };
 
 type CreatedRecord = { id: string };
+
+type FoundRecords = { records: CreatedRecord[] };
 
 const baseUrl = `http://localhost:${APP_PORT}`;
 const endpoint = '/mcp';
@@ -119,6 +124,52 @@ const learnToolSchema = async (
 };
 
 describe('MCP tool execution (integration)', () => {
+  describe('learn_tools with names it cannot learn', () => {
+    const learnTools = async (toolNames: string[]) =>
+      parseToolPayload<LearnToolsPayload>(
+        await callMcpTool('learn_tools', {
+          toolNames,
+          aspects: ['description'],
+        }),
+      );
+
+    it('should report a misspelled name under notFound with the closest match', async () => {
+      const misspelledToolName = 'create_one_noteTarget';
+
+      const payload = await learnTools([
+        TOOL_NAMES.createNote,
+        misspelledToolName,
+      ]);
+
+      expect(payload.tools.map((tool) => tool.name)).toEqual([
+        TOOL_NAMES.createNote,
+      ]);
+      expect(payload.notFound).toEqual([misspelledToolName]);
+      expect(payload.suggestions?.[misspelledToolName]).toContain(
+        TOOL_NAMES.createNoteTarget,
+      );
+    });
+
+    it('should report an excluded tool under notFound and never suggest it', async () => {
+      const excludedToolName = 'http_request';
+      const misspelledExcludedToolName = 'http_requests';
+
+      const payload = await learnTools([
+        excludedToolName,
+        misspelledExcludedToolName,
+      ]);
+
+      expect(payload.tools).toEqual([]);
+      expect(payload.notFound).toEqual([
+        excludedToolName,
+        misspelledExcludedToolName,
+      ]);
+      expect(Object.values(payload.suggestions ?? {}).flat()).not.toContain(
+        excludedToolName,
+      );
+    });
+  });
+
   describe('create_note_target (morph relation join)', () => {
     let createdCompanyId: string | undefined;
     let createdNoteId: string | undefined;
@@ -154,7 +205,9 @@ describe('MCP tool execution (integration)', () => {
       const resolveProperty = (
         prop: { type?: string; format?: string; $ref?: string } | undefined,
       ) => {
-        if (!prop) return undefined;
+        if (!prop) {
+          return undefined;
+        }
         if (prop.$ref && schema.$defs) {
           const defKey = prop.$ref.replace('#/$defs/', '');
 
@@ -553,6 +606,104 @@ describe('MCP tool execution (integration)', () => {
       });
       expect(await findCompanyIds()).toEqual([keptCompanyId]);
       expect(await findRelatedPersonCompanyId()).toBe(keptCompanyId);
+    });
+  });
+
+  describe('relation filters', () => {
+    const companyName = `mcp-relation-filter-${randomUUID()}`;
+    let companyId: string;
+    let linkedPersonId: string;
+    let unlinkedPersonId: string;
+
+    beforeAll(async () => {
+      companyId = (
+        await executeWorkspaceTool<CreatedRecord>(TOOL_NAMES.createCompany, {
+          name: companyName,
+        })
+      ).id;
+
+      linkedPersonId = (
+        await executeWorkspaceTool<CreatedRecord>(TOOL_NAMES.createPerson, {
+          name: { firstName: 'Relation', lastName: 'Linked' },
+          companyId,
+        })
+      ).id;
+
+      unlinkedPersonId = (
+        await executeWorkspaceTool<CreatedRecord>(TOOL_NAMES.createPerson, {
+          name: { firstName: 'Relation', lastName: 'Unlinked' },
+        })
+      ).id;
+    });
+
+    afterAll(async () => {
+      await deleteRecordsByIds('person', [linkedPersonId, unlinkedPersonId]);
+      await deleteRecordsByIds('company', [companyId]);
+    });
+
+    const toIds = ({ records }: FoundRecords) => records.map(({ id }) => id);
+
+    it('should advertise a filter on the related company in the find_many_people schema', async () => {
+      expect(await learnToolSchema(TOOL_NAMES.findPeople)).toMatchObject({
+        properties: { company: { $ref: '#/$defs/company_RecordFilter' } },
+        $defs: {
+          company_RecordFilter: {
+            properties: { name: { $ref: '#/$defs/TextFilter' } },
+          },
+        },
+      });
+    });
+
+    it('should advertise relation filters on system objects but not on bulk mutation tools', async () => {
+      expect(await learnToolSchema('find_many_note_targets')).toMatchObject({
+        properties: {
+          targetCompany: { $ref: '#/$defs/company_RecordFilter' },
+        },
+      });
+
+      const deleteManySchema = await learnToolSchema('delete_many_people');
+
+      expect(JSON.stringify(deleteManySchema)).not.toContain(
+        'company_RecordFilter',
+      );
+    });
+
+    it('should filter people by a field of their company with find_many_people', async () => {
+      const result = await executeWorkspaceTool<FoundRecords>(
+        TOOL_NAMES.findPeople,
+        { select: ['id'], company: { name: { ilike: `%${companyName}%` } } },
+      );
+
+      expect(toIds(result)).toEqual([linkedPersonId]);
+    });
+
+    it('should filter people by a field of their company with find_records', async () => {
+      const payload = parseToolPayload<DatabaseToolPayload<FoundRecords>>(
+        await callMcpTool('find_records', {
+          objectName: 'person',
+          select: ['id'],
+          filter: { company: { name: { ilike: `%${companyName}%` } } },
+        }),
+      );
+
+      expect(payload.success).toBe(true);
+      expect(toIds(payload.result)).toEqual([linkedPersonId]);
+    });
+
+    it('should match companies when any of their people matches', async () => {
+      const findCompanyIdsByPersonLastName = async (lastName: string) =>
+        toIds(
+          await executeWorkspaceTool<FoundRecords>(TOOL_NAMES.findCompanies, {
+            select: ['id'],
+            name: { eq: companyName },
+            people: { name: { lastName: { eq: lastName } } },
+          }),
+        );
+
+      expect(await findCompanyIdsByPersonLastName('Linked')).toEqual([
+        companyId,
+      ]);
+      expect(await findCompanyIdsByPersonLastName('Unlinked')).toEqual([]);
     });
   });
 });

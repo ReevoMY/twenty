@@ -1,3 +1,5 @@
+import { type MicrosoftGraphMessageAttachment } from 'src/modules/messaging/message-import-manager/drivers/microsoft/types/microsoft-graph-message-attachment.type';
+
 export interface MicrosoftGraphBatchResponse {
   responses: {
     id: string;
@@ -5,6 +7,7 @@ export interface MicrosoftGraphBatchResponse {
     headers?: {
       'Cache-Control': string;
       'Content-Type': string;
+      [name: string]: string;
     };
     body?: {
       '@odata.context'?: string;
@@ -42,6 +45,7 @@ export interface MicrosoftGraphBatchResponse {
           address?: string;
         };
       };
+      attachments?: MicrosoftGraphMessageAttachment[];
     };
   }[];
 }

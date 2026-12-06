@@ -1,9 +1,12 @@
 import { SettingsAccountsCalendarChannelDetails } from '@/settings/accounts/components/SettingsAccountsCalendarChannelDetails';
 import { SETTINGS_APP_PREFERENCES_TAB_IDS } from '@/settings/app-preferences/constants/SettingsAppPreferencesTabIds';
-import { SettingsConnectedAccountIcon } from '@/settings/accounts/components/SettingsConnectedAccountIcon';
+import { SettingsConnectedAccountName } from '@/settings/accounts/components/SettingsConnectedAccountName';
 import { SETTINGS_ACCOUNT_GROUP_TAB_LIST_COMPONENT_ID } from '@/settings/app-preferences/constants/SettingsAccountGroupTabListComponentId';
+import { SETTINGS_APP_PREFERENCES_PAGE } from '@/settings/app-preferences/constants/SettingsAppPreferencesPage';
+import { useAccountGroupApplicationSettingsTabs } from '@/settings/app-preferences/hooks/useAccountGroupApplicationSettingsTabs';
 import { useMyAccountGroups } from '@/settings/app-preferences/hooks/useMyAccountGroups';
 import { getConnectedAccountSettingsChannels } from '@/settings/app-preferences/utils/getConnectedAccountSettingsChannels';
+import { SettingsApplicationCustomSettingsSection } from '@/settings/applications/components/SettingsApplicationCustomSettingsSection';
 import { SettingsPageContainer } from '@/settings/components/SettingsPageContainer';
 import { SettingsSectionSkeletonLoader } from '@/settings/components/SettingsSectionSkeletonLoader';
 import { SettingsSkeletonLoader } from '@/settings/components/SettingsSkeletonLoader';
@@ -15,21 +18,19 @@ import { Navigate, useParams } from 'react-router-dom';
 import { SettingsPath } from 'twenty-shared/types';
 import { getSettingsPath, isDefined } from 'twenty-shared/utils';
 import { IconCalendarEvent, IconMail } from 'twenty-ui/icon';
-import { useTheme } from 'twenty-ui/theme';
 import { SettingsAppPreferencesSelectedMessageChannelDetails } from '~/pages/settings/accounts/SettingsAppPreferencesSelectedMessageChannelDetails';
 
 export const SettingsAccountDetail = () => {
   const { t } = useLingui();
-  const theme = useTheme();
   const { connectedAccountId } = useParams<{ connectedAccountId: string }>();
   const { groups, loading } = useMyAccountGroups();
   const tabListComponentInstanceId = `${SETTINGS_ACCOUNT_GROUP_TAB_LIST_COMPONENT_ID}-${connectedAccountId}`;
 
-  const builtInAccount = groups.find(
-    (group) => group.builtInAccount?.id === connectedAccountId,
-  )?.builtInAccount;
+  const group = groups.find((candidate) => candidate.id === connectedAccountId);
   const { messageChannel, calendarChannel } =
-    getConnectedAccountSettingsChannels(builtInAccount);
+    getConnectedAccountSettingsChannels(group?.builtInAccount);
+  const { applicationSettingsTabs, loading: applicationSettingsTabsLoading } =
+    useAccountGroupApplicationSettingsTabs(group);
 
   const tabs = [
     isDefined(messageChannel)
@@ -38,6 +39,7 @@ export const SettingsAccountDetail = () => {
     isDefined(calendarChannel)
       ? { id: 'calendar', title: t`Calendar`, Icon: IconCalendarEvent }
       : undefined,
+    ...applicationSettingsTabs.map(({ tab }) => tab),
   ].filter(isDefined);
 
   const activeTabId = useSettingsActiveTabId(
@@ -45,19 +47,19 @@ export const SettingsAccountDetail = () => {
     tabs.map((tab) => tab.id),
   );
 
-  if (!loading && tabs.length === 0) {
+  const activeApplicationSettingsTab = applicationSettingsTabs.find(
+    ({ tab }) => tab.id === activeTabId,
+  );
+
+  if (!loading && !applicationSettingsTabsLoading && tabs.length === 0) {
     return (
       <Navigate to={getSettingsPath(SettingsPath.AppPreferences)} replace />
     );
   }
 
-  if (!isDefined(builtInAccount)) {
+  if (!isDefined(group)) {
     return <SettingsSkeletonLoader />;
   }
-
-  const ProviderIcon = SettingsConnectedAccountIcon({
-    account: builtInAccount,
-  });
 
   const renderContent = () => {
     if (activeTabId === 'emails' && isDefined(messageChannel)) {
@@ -76,20 +78,33 @@ export const SettingsAccountDetail = () => {
       );
     }
 
+    if (isDefined(activeApplicationSettingsTab)) {
+      return (
+        <SettingsApplicationCustomSettingsSection
+          frontComponentId={activeApplicationSettingsTab.frontComponentId}
+        />
+      );
+    }
+
     return <SettingsSectionSkeletonLoader />;
   };
 
   return (
     <SettingsPageLayout
-      title={builtInAccount.handle}
-      icon={<ProviderIcon size={theme.icon.size.md} />}
+      title={
+        <SettingsConnectedAccountName
+          connectedAccount={
+            group.builtInAccount ?? group.appAccounts[0] ?? group
+          }
+        />
+      }
       links={[
         {
           children: t`User`,
           href: getSettingsPath(SettingsPath.ProfilePage),
         },
         {
-          children: t`Apps preferences`,
+          children: t(SETTINGS_APP_PREFERENCES_PAGE.label),
           href: getSettingsPath(
             SettingsPath.AppPreferences,
             undefined,
@@ -97,7 +112,7 @@ export const SettingsAccountDetail = () => {
             SETTINGS_APP_PREFERENCES_TAB_IDS.ACCOUNTS,
           ),
         },
-        { children: builtInAccount.handle },
+        { children: group.handle },
       ]}
       secondaryBar={
         tabs.length > 0 ? (

@@ -1,16 +1,13 @@
 import styled from '@emotion/styled';
 import { t } from 'twenty-sdk/front-component';
 import { Section } from 'twenty-ui/components/layout';
-import { IconUsers } from 'twenty-ui/icon';
 import { themeCssVariables } from 'twenty-ui/theme';
 
+import { LinkedinChatPicker } from 'src/front-components/components/LinkedinChatPicker';
 import { LinkedinImportPolicyIcon } from 'src/front-components/components/LinkedinImportPolicyIcon';
-import { LinkedinSyncButton } from 'src/front-components/components/LinkedinSyncButton';
-import { SettingsOptionCardContentToggle } from 'src/front-components/components/SettingsOptionCardContentToggle';
 import { SettingsRadioCard } from 'src/front-components/components/SettingsRadioCard';
-import { StyledSettingsCard } from 'src/front-components/components/StyledSettingsCard';
-import { type LinkedinHistoryImportState } from 'src/types/linkedin-history-import-state.type';
 import { type LinkedinImportPolicy } from 'src/types/linkedin-import-policy.type';
+import { type LinkedinSelectedChat } from 'src/types/linkedin-selected-chat.type';
 
 const StyledStack = styled.div`
   display: flex;
@@ -19,35 +16,25 @@ const StyledStack = styled.div`
 `;
 
 type LinkedinImportSectionProps = {
+  connectedAccountId: string;
   importPolicy: LinkedinImportPolicy;
-  areGroupChatsImported: boolean;
-  historyImport: LinkedinHistoryImportState | null;
-  syncProgress: number | undefined;
-  isSyncStarting: boolean;
-  isSyncCancelling: boolean;
+  selectedChats: LinkedinSelectedChat[];
   onChange: (importPolicy: LinkedinImportPolicy) => void;
-  onGroupChatsImportChange: (areGroupChatsImported: boolean) => void;
-  onSync: () => void;
-  onCancelSync: () => void;
+  onSelectedChatsChange: (selectedChats: LinkedinSelectedChat[]) => void;
 };
 
 export const LinkedinImportSection = ({
+  connectedAccountId,
   importPolicy,
-  areGroupChatsImported,
-  historyImport,
-  syncProgress,
-  isSyncStarting,
-  isSyncCancelling,
+  selectedChats,
   onChange,
-  onGroupChatsImportChange,
-  onSync,
-  onCancelSync,
+  onSelectedChatsChange,
 }: LinkedinImportSectionProps) => (
   <Section.Root>
     <Section.Header
       title={t('Import')}
       description={t(
-        'Choose which LinkedIn conversations are imported, past ones included.',
+        'Choose which conversations Twenty imports. New messages follow as they arrive.',
       )}
     />
     <StyledStack>
@@ -69,24 +56,20 @@ export const LinkedinImportSection = ({
             title: t('Contacts only'),
             description: t('Import chats with people already in Twenty'),
           },
+          {
+            value: 'SELECTED',
+            cardMedia: <LinkedinImportPolicyIcon importPolicy="SELECTED" />,
+            title: t('Selected chats'),
+            description: t('Import only the conversations you pick'),
+            cardContentExpanded: (
+              <LinkedinChatPicker
+                connectedAccountId={connectedAccountId}
+                selectedChats={selectedChats}
+                onChange={onSelectedChatsChange}
+              />
+            ),
+          },
         ]}
-      />
-      <StyledSettingsCard>
-        <SettingsOptionCardContentToggle
-          Icon={IconUsers}
-          title={t('Import group chats')}
-          description={t('Groups where at least one member is a contact')}
-          checked={areGroupChatsImported}
-          onChange={onGroupChatsImportChange}
-        />
-      </StyledSettingsCard>
-      <LinkedinSyncButton
-        historyImport={historyImport}
-        progress={syncProgress}
-        isStarting={isSyncStarting}
-        isCancelling={isSyncCancelling}
-        onSync={onSync}
-        onCancel={onCancelSync}
       />
     </StyledStack>
   </Section.Root>

@@ -2,17 +2,19 @@ import { styled } from '@linaria/react';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { isNonEmptyString } from '@sniptt/guards';
 import { Fragment, useState } from 'react';
-import { VALIDATION_RULE_NOW_VARIABLE_NAME } from 'twenty-shared/constants';
-import { type ValidationRuleFieldDescriptor } from 'twenty-shared/types';
+import { EXPRESSION_NOW_VARIABLE_NAME } from 'twenty-shared/constants';
+import { type ExpressionFieldDescriptor } from 'twenty-shared/types';
 import {
   compileValidationRuleExpression,
   evaluateValidationRuleExpression,
+  getExpressionPreviousValueFieldPath,
   isDefined,
-  parseValidationRuleExpression,
+  parseExpression,
 } from 'twenty-shared/utils';
 import { InlineBanner } from 'twenty-ui/components/feedback';
 import { LightIconButton } from 'twenty-ui/components/input';
-import { IconChevronDown, IconChevronUp, useIcons } from 'twenty-ui/icon';
+import { IconChevronDown, IconChevronUp } from 'twenty-ui/icon';
+import { useIcons } from 'twenty-ui/icon/provider';
 import { Status } from 'twenty-ui/primitives/data-display';
 import { Card, Tooltip } from 'twenty-ui/primitives/surfaces';
 import { themeCssVariables, useTheme } from 'twenty-ui/theme';
@@ -22,7 +24,7 @@ import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/Enriche
 import { RecordChip } from '@/object-record/components/RecordChip';
 import { generateDepthRecordGqlFieldsFromObject } from '@/object-record/graphql/record-gql-fields/utils/generateDepthRecordGqlFieldsFromObject';
 import { useFindManyRecords } from '@/object-record/hooks/useFindManyRecords';
-import { StyledFormCardTitle } from '@/settings/data-model/fields/components/StyledFormCardTitle';
+import { StyledFormCardTitle } from '@/settings/components/StyledFormCardTitle';
 import { TooltipDelay } from '@/ui/layout/tooltip/constants/TooltipDelay';
 import { type ValidationRuleEditorField } from '@/validation-rules/types/ValidationRuleEditorField';
 import { buildValidationRulePreviewRelationGqlFields } from '@/validation-rules/utils/buildValidationRulePreviewRelationGqlFields';
@@ -117,7 +119,7 @@ const StyledErrorMessage = styled.div`
 
 type SettingsValidationRulePreviewProps = {
   objectMetadataItem: EnrichedObjectMetadataItem;
-  fields: ValidationRuleFieldDescriptor[];
+  fields: ExpressionFieldDescriptor[];
   editorFields: ValidationRuleEditorField[];
   expression: string;
   message: string;
@@ -190,17 +192,18 @@ export const SettingsValidationRulePreview = ({
   const referencedPaths = compilationResult.isValid
     ? [
         ...new Set(
-          parseValidationRuleExpression(expression).variables({
+          parseExpression(expression).variables({
             withMembers: true,
           }),
         ),
-      ].filter((path) => path !== VALIDATION_RULE_NOW_VARIABLE_NAME)
+      ].filter((path) => path !== EXPRESSION_NOW_VARIABLE_NAME)
     : [];
 
   const evaluationResult = compilationResult.isValid
     ? evaluateValidationRuleExpression({
         expression,
         record,
+        previousRecord: record,
         fields,
         now: new Date().toISOString(),
       })
@@ -299,7 +302,10 @@ export const SettingsValidationRulePreview = ({
                   ? getIcon(editorField.iconName)
                   : undefined;
                 const formattedValue = formatValidationRulePreviewValue(
-                  getValidationRulePreviewValue(record, path),
+                  getValidationRulePreviewValue(
+                    record,
+                    getExpressionPreviousValueFieldPath(path) ?? path,
+                  ),
                 );
 
                 return (

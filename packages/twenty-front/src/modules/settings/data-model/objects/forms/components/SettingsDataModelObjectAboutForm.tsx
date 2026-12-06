@@ -77,7 +77,7 @@ export const SettingsDataModelObjectAboutForm = ({
   const navigateSettings = useNavigateSettings();
   const getIsMetadataItemCustom = useGetIsMetadataItemCustom();
 
-  const isLabelSyncedWithName = watch('isLabelSyncedWithName');
+  const isLabelSyncedWithName = watch('isLabelSyncedWithName') ?? true;
   const labelSingular = watch('labelSingular');
   const labelPlural = watch('labelPlural');
   const isStandardObject =
@@ -97,7 +97,9 @@ export const SettingsDataModelObjectAboutForm = ({
   });
 
   const fillLabelPlural = (labelSingular: string | undefined) => {
-    if (!isDefined(labelSingular)) return;
+    if (!isDefined(labelSingular)) {
+      return;
+    }
 
     const labelPluralFromSingularLabel = plural(labelSingular);
     setValue('labelPlural', labelPluralFromSingularLabel, {
@@ -217,7 +219,7 @@ export const SettingsDataModelObjectAboutForm = ({
               value={value}
               onChange={(value) => {
                 onChange(capitalize(value));
-                if (isLabelSyncedWithName === true) {
+                if (isLabelSyncedWithName) {
                   fillNamesFromLabels(labelSingular, capitalize(value));
                 }
               }}
@@ -285,7 +287,7 @@ export const SettingsDataModelObjectAboutForm = ({
                 </Card.Root>
               )}
             />
-            <Collapsible.Root open={isLabelSyncedWithName === false}>
+            <Collapsible.Root open={!isLabelSyncedWithName}>
               <Collapsible.Panel dimension="height" containAnimation={false}>
                 <StyledApiNameInputsContainer>
                   {[

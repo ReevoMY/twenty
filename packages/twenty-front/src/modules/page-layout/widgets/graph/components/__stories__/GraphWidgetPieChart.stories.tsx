@@ -1,6 +1,6 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 
-import { CoreObjectNameSingular } from 'twenty-shared/types';
+import { StandardObjectNameSingular } from 'twenty-shared/types';
 import { GraphWidgetTestWrapper } from '@/page-layout/widgets/graph/__tests__/GraphWidgetTestWrapper';
 import { GraphWidgetPieChart } from '@/page-layout/widgets/graph/graph-widget-pie-chart/components/GraphWidgetPieChart';
 import { CatalogDecorator, ComponentDecorator } from 'twenty-ui/testing';
@@ -14,7 +14,7 @@ import { getMockFieldMetadataItemOrThrow } from '~/testing/utils/getMockFieldMet
 import { getMockObjectMetadataItemOrThrow } from '~/testing/utils/getMockObjectMetadataItemOrThrow';
 
 const companyObjectMetadataItem = getMockObjectMetadataItemOrThrow(
-  CoreObjectNameSingular.Company,
+  StandardObjectNameSingular.Company,
 );
 const idField = getMockFieldMetadataItemOrThrow({
   objectMetadataItem: companyObjectMetadataItem,
@@ -209,7 +209,7 @@ export const TaskStatus: Story = {
       { key: 'In Progress', value: 30 },
       { key: 'To Do', value: 25 },
     ],
-    displayType: 'percentage',
+    displayType: 'number',
     showLegend: true,
     id: 'pie-chart-task-status',
   },
@@ -237,7 +237,7 @@ export const TwoSlices: Story = {
       { key: 'Active', value: 75 },
       { key: 'Inactive', value: 25 },
     ],
-    displayType: 'percentage',
+    displayType: 'number',
     showLegend: true,
     id: 'pie-chart-two-slices',
   },
@@ -299,7 +299,7 @@ export const WithoutLegend: Story = {
       { key: 'Mobile', value: 35 },
       { key: 'Desktop', value: 20 },
     ],
-    displayType: 'percentage',
+    displayType: 'number',
     showLegend: false,
     id: 'pie-chart-without-legend',
   },
@@ -329,7 +329,7 @@ export const MarketShare: Story = {
       { key: 'Brand C', value: 18.7 },
       { key: 'Others', value: 17.6 },
     ],
-    displayType: 'percentage',
+    displayType: 'number',
     showLegend: true,
     id: 'pie-chart-market-share',
   },
